@@ -2,7 +2,6 @@
 //! Usage: cargo run --release --bin gen_presets
 
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc::channel;
 use std::sync::Arc;
 
 use jokowify::app::calculate::{self, ProgressMsg};

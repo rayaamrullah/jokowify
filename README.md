@@ -33,10 +33,25 @@ All credit for the algorithm, rendering and UI goes to the original project.
 
 1. Replace `src/app/calculate/target256.png` with a 256×256 square crop of the new face.
 2. Replace `src/app/calculate/weights256.png` (per-cell importance map; all white = uniform).
-3. Regenerate the bundled presets: `cargo run --release --bin gen_presets`.
+3. Regenerate the bundled presets: `cargo run --release --bin gen_presets --features gen`.
 
 `gen_presets` recomputes `presets/*/assignments.json` against the new target and rewrites the
 `presets/*/target.png` and `presets/*/output.png` previews.
+
+# Deploying the web build
+
+```bash
+trunk build --release --public-url ./
+```
+
+The `dist/` folder is fully relative-path based, so the same artifact works on
+Cloudflare Workers/Pages, any static host, or an Arweave/ar.io manifest.
+
+Workers (assets-only, temporary dev):
+
+```bash
+wrangler deploy      # uses wrangler.jsonc -> jokowify-dev.<account>.workers.dev
+```
 
 # How it works
 
