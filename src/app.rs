@@ -837,69 +837,89 @@ impl JokowifyApp {
         }
 
         let worker = {
-            let wasm_script_src = js_sys::Reflect::get(
-                &js_sys::global(),
-                &JsValue::from_str("__wbindgen_script_src"),
-            )
-            .ok()
-            .and_then(|v| v.as_string())
-            .and_then(|url| url.rsplit('/').next().map(|s| format!("./{}", s)))
-            .unwrap_or_else(|| {
-                // Fallback: parse from Error stack trace to find jokowify-{hash}.js
-                let error = js_sys::Error::new("stack trace");
-                if let Ok(stack_val) = js_sys::Reflect::get(&error, &JsValue::from_str("stack")) {
-                    if let Some(stack) = stack_val.as_string() {
-                        // Look for jokowify-{hash}.js in the stack
-                        if let Some(start) = stack.find("jokowify-") {
-                            let rest = &stack[start..];
-                            if let Some(end) = rest.find(".js") {
-                                let filename = &rest[..end + 3];
-                                return format!("./{}", filename);
+            // Trunk injects `<link rel="modulepreload" href="./name-hash.js">` and
+            // `<link rel="preload" as="fetch" type="application/wasm" href="./name-hash_bg.wasm">`.
+            // The JS and WASM hashes differ, so the wasm name must not be derived from the JS name.
+            let doc = web_sys::window().and_then(|w| w.document());
+            let link_href = |selector: &str| -> Option<String> {
+                doc.as_ref()
+                    .and_then(|d| d.query_selector(selector).ok().flatten())
+                    .and_then(|el| el.get_attribute("href"))
+            };
+
+            let wasm_script_src = link_href("link[rel='modulepreload']")
+                .or_else(|| {
+                    js_sys::Reflect::get(
+                        &js_sys::global(),
+                        &JsValue::from_str("__wbindgen_script_src"),
+                    )
+                    .ok()
+                    .and_then(|v| v.as_string())
+                    .and_then(|url| url.rsplit('/').next().map(|s| format!("./{}", s)))
+                })
+                .unwrap_or_else(|| {
+                    // Fallback: parse from Error stack trace to find jokowify-{hash}.js
+                    let error = js_sys::Error::new("stack trace");
+                    if let Ok(stack_val) =
+                        js_sys::Reflect::get(&error, &JsValue::from_str("stack"))
+                    {
+                        if let Some(stack) = stack_val.as_string() {
+                            if let Some(start) = stack.find("jokowify-") {
+                                let rest = &stack[start..];
+                                if let Some(end) = rest.find(".js") {
+                                    let filename = &rest[..end + 3];
+                                    return format!("./{}", filename);
+                                }
                             }
                         }
                     }
-                }
 
-                String::from("./jokowify.js")
-            });
+                    String::from("./jokowify.js")
+                });
 
-            // Use worker.js and pass the script name as a query parameter
-            let worker_url = format!("./worker.js?script={}", wasm_script_src);
+            let wasm_bin_src = link_href("link[rel='preload'][as='fetch']");
+
+            // Use worker.js and pass the script (and wasm) name as query parameters
+            let worker_url = match wasm_bin_src {
+                Some(wasm) => format!(
+                    "./worker.js?script={}&wasm={}",
+                    wasm_script_src, wasm
+                ),
+                None => format!("./worker.js?script={}", wasm_script_src),
+            };
 
             let opts = WorkerOptions::new();
             opts.set_type(WorkerType::Module);
             let w = Worker::new_with_options(&worker_url, &opts).expect("worker");
 
-            // ---- onerror: may be ErrorEvent OR a generic Event/JsValue ----
+            // A dead worker used to leave the modal stuck at "preparing 0%".
+            // Surface the failure in the progress UI instead of only the console.
+            let err_inbox: *mut Vec<ProgressMsg> = &mut self.inbox;
             let onerror = Closure::wrap(Box::new(move |e: JsValue| {
-                if let Some(err) = e.dyn_ref::<web_sys::ErrorEvent>() {
-                    // Safe: has .message()
-                    web_sys::console::error_2(&"worker error:".into(), &err.message().into());
-                    // (Optional) filenames/lineno may be empty on module workers:
-                    // web_sys::console::error_3(&"at".into(), &err.filename().into(), &err.lineno().into());
+                let text = if let Some(err) = e.dyn_ref::<web_sys::ErrorEvent>() {
+                    format!("worker failed: {}", err.message())
                 } else if let Some(ev) = e.dyn_ref::<web_sys::Event>() {
-                    // No message property
-                    let ty = ev.type_();
-                    web_sys::console::error_2(&"worker error (generic Event):".into(), &ty.into());
+                    format!("worker failed: {}", ev.type_())
                 } else {
-                    // Something else (could even be undefined/null)
-                    web_sys::console::error_1(&JsValue::from_str(&format!(
-                        "worker error (unknown): {:?}",
-                        js_sys::JSON::stringify(&e).ok()
-                    )));
-                }
+                    "worker failed".to_string()
+                };
+                web_sys::console::error_1(&text.clone().into());
+                unsafe { (*err_inbox).push(ProgressMsg::Error(text)) };
             }) as Box<dyn FnMut(JsValue)>);
             // set_onerror takes a Function; unchecked_ref is fine here
             w.set_onerror(Some(onerror.as_ref().unchecked_ref()));
             onerror.forget();
 
             // ---- onmessageerror: data failed to deserialize ----
+            let msgerr_inbox: *mut Vec<ProgressMsg> = &mut self.inbox;
             let onmsgerr = Closure::wrap(Box::new(move |e: JsValue| {
-                if let Some(me) = e.dyn_ref::<web_sys::MessageEvent>() {
-                    web_sys::console::error_2(&"worker messageerror; data:".into(), &me.data());
+                let text = if let Some(me) = e.dyn_ref::<web_sys::MessageEvent>() {
+                    format!("worker message error: {:?}", me.data())
                 } else {
-                    web_sys::console::error_1(&"worker messageerror (unknown payload)".into());
-                }
+                    "worker message error".to_string()
+                };
+                web_sys::console::error_1(&text.clone().into());
+                unsafe { (*msgerr_inbox).push(ProgressMsg::Error(text)) };
             }) as Box<dyn FnMut(JsValue)>);
             // Older web-sys may not have set_onmessageerror; ignore if missing
             #[allow(unused_must_use)]
