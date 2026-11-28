@@ -1670,38 +1670,30 @@ impl JokowifyApp {
         ctx: &egui::Context,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        ui: &mut egui::Ui,
-        aspect: f32,
+        response: &egui::Response,
     ) {
-        // get mouse position over image
-        if let Some(pos) = ui.ctx().pointer_interact_pos() {
-            let rect = ui.min_rect();
-
+        // `interact_pointer_pos` is Some only while this widget is being pressed or
+        // dragged, and egui feeds touch drags through the same path.
+        if let Some(pos) = response.interact_pointer_pos() {
+            let rect = response.rect;
             if rect.contains(pos) {
-                let min_y = rect.min.y;
-                let min_x = rect.min.x - (rect.height() * aspect - rect.width()) / 2.0;
-
-                let uv = (pos - egui::pos2(min_x, min_y)) / rect.height();
+                let uv = (pos - rect.min) / rect.size();
                 let img_x = uv.x * self.size.0 as f32;
                 let img_y = uv.y * self.size.1 as f32;
 
-                if img_x > 0.0
-                    && img_y > 0.0
+                if img_x >= 0.0
+                    && img_y >= 0.0
                     && img_x < self.size.0 as f32
                     && img_y < self.size.1 as f32
-                    && ctx.input(|i| i.pointer.button_down(egui::PointerButton::Primary))
                 {
                     self.draw(self.gui.last_mouse_pos, (img_x, img_y), device, queue);
                     self.gui.last_mouse_pos = Some((img_x, img_y));
-                } else {
-                    self.gui.last_mouse_pos = None;
+                    ctx.request_repaint();
+                    return;
                 }
-            } else {
-                self.gui.last_mouse_pos = None;
             }
-        } else {
-            self.gui.last_mouse_pos = None;
         }
+        self.gui.last_mouse_pos = None;
     }
 
     fn init_canvas(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {

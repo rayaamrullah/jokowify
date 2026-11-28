@@ -88,6 +88,9 @@
 
         /* Make canvas fill entire document: */
         canvas {
+            /* Drawing needs raw pointer events; without this the browser
+               swallows touch drags as page gestures. */
+            touch-action: none;
             margin-right: auto;
             margin-left: auto;
             display: block;

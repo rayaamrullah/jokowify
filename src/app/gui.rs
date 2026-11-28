@@ -257,6 +257,22 @@ impl App for JokowifyApp {
         //     1.0 / dt.as_secs_f64()
         // );
 
+        // Deep link: /?draw opens drawing mode directly (handy on phones,
+        // where the pencil is a small target).
+        #[cfg(target_arch = "wasm32")]
+        {
+            if !matches!(self.gui.mode, GuiMode::Draw) && self.sim.name() != "canvas" {
+                let wants_draw = web_sys::window()
+                    .and_then(|w| w.location().search().ok())
+                    .map(|q| q.contains("draw"))
+                    .unwrap_or(false);
+                if wants_draw {
+                    self.gui.mode = GuiMode::Draw;
+                    self.init_canvas(device, &rs.queue);
+                }
+            }
+        }
+
         let screen_width = ctx.available_rect().width();
         let is_landscape = screen_width > ctx.available_rect().height();
         let mobile_layout = screen_width < 750.0;
@@ -285,9 +301,19 @@ impl App for JokowifyApp {
                 |ui| {
                     match self.gui.mode {
                         GuiMode::Draw => {
-                            if ui.button("reset").clicked() {
-                                self.init_canvas(device, &rs.queue);
-                            }
+                            ui.horizontal(|ui| {
+                                if ui.button("reset").clicked() {
+                                    self.init_canvas(device, &rs.queue);
+                                }
+                                if ui
+                                    .add(egui::Button::new(egui::RichText::new("🏠")))
+                                    .on_hover_text("transform mode")
+                                    .clicked()
+                                {
+                                    self.gui.mode = GuiMode::Transform;
+                                    self.change_sim(device, &rs.queue, self.gui.presets[0].clone(), 0);
+                                }
+                            });
 
                             while let Some(msg) = self.get_latest_msg() {
                                 match msg {
@@ -313,15 +339,6 @@ impl App for JokowifyApp {
                                     ProgressMsg::Done(_) => {}
                                     ProgressMsg::Error(e) => self.gui.show_error(e),
                                 }
-                            }
-
-                            if ui
-                                .add(egui::Button::new(egui::RichText::new("🏠")))
-                                .on_hover_text("transform mode")
-                                .clicked()
-                            {
-                                self.gui.mode = GuiMode::Transform;
-                                self.change_sim(device, &rs.queue, self.gui.presets[0].clone(), 0);
                             }
                         }
 
@@ -808,10 +825,23 @@ impl App for JokowifyApp {
                             let full = ui.available_size();
                             let aspect = self.size.0 as f32 / self.size.1 as f32;
                             let desired = full.x.min(full.y) * egui::vec2(1.0, aspect);
-                            ui.add(egui::Image::new((id, desired)).maintain_aspect_ratio(true));
+                            let image = ui.add(
+                                egui::Image::new((id, desired))
+                                    .maintain_aspect_ratio(true)
+                                    .sense(egui::Sense::click_and_drag()),
+                            );
 
                             if matches!(self.gui.mode, GuiMode::Draw) {
-                                self.handle_drawing(ctx, device, &rs.queue, ui, aspect);
+                                // The blank canvas is white on white; outline it.
+                                ui.painter().rect_stroke(
+                                    image.rect,
+                                    0.0,
+                                    egui::Stroke::new(1.0, Color32::from_gray(140)),
+                                    egui::StrokeKind::Outside,
+                                );
+                                // Interact with the image widget itself: it owns the exact rect
+                                // and, unlike raw pointer state, it works for touch drags.
+                                self.handle_drawing(ctx, device, &rs.queue, &image);
                             }
                         } else {
                             ui.colored_label(Color32::LIGHT_RED, "Texture not ready");
@@ -819,6 +849,53 @@ impl App for JokowifyApp {
                     },
                 );
             });
+        // Touch has no hover, so the desktop hover-picker never appears on phones.
+        // Show a always-visible palette instead.
+        #[cfg(target_arch = "wasm32")]
+        if matches!(self.gui.mode, GuiMode::Draw) {
+            egui::Area::new("drawing_palette".into())
+                .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(12.0, -84.0))
+                .show(ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for hex in [0x000000u32, 0x86d9e3, 0x383232, 0xD49976, 0x793025] {
+                                let color = egui::Color32::from_rgb(
+                                    ((hex >> 16) & 0xFF) as u8,
+                                    ((hex >> 8) & 0xFF) as u8,
+                                    (hex & 0xFF) as u8,
+                                );
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    egui::vec2(30.0, 30.0),
+                                    egui::Sense::click(),
+                                );
+                                ui.painter().circle_filled(rect.center(), 13.0, color);
+                                let selected = {
+                                    let c = self.gui.drawing_color;
+                                    (c[0] * 255.0).round() as u32 == ((hex >> 16) & 0xFF)
+                                        && (c[1] * 255.0).round() as u32 == ((hex >> 8) & 0xFF)
+                                        && (c[2] * 255.0).round() as u32 == (hex & 0xFF)
+                                };
+                                if selected {
+                                    ui.painter().circle_stroke(
+                                        rect.center(),
+                                        15.0,
+                                        egui::Stroke::new(2.0, egui::Color32::WHITE),
+                                    );
+                                }
+                                if resp.clicked() {
+                                    self.gui.drawing_color = [
+                                        ((hex >> 16) & 0xFF) as f32 / 255.0,
+                                        ((hex >> 8) & 0xFF) as f32 / 255.0,
+                                        (hex & 0xFF) as f32 / 255.0,
+                                        DRAWING_ALPHA,
+                                    ];
+                                }
+                            }
+                        });
+                    });
+                });
+        }
+
         #[cfg(not(target_arch = "wasm32"))]
         if matches!(self.gui.mode, GuiMode::Draw) {
             let number_keys = [
