@@ -1949,6 +1949,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "jokowify"
+version = "0.3.0"
+dependencies = [
+ "bytemuck",
+ "color_quant",
+ "console_error_panic_hook",
+ "eframe",
+ "egui",
+ "egui-wgpu",
+ "egui_extras",
+ "env_logger",
+ "frand",
+ "futures",
+ "futures-intrusive",
+ "gif",
+ "image",
+ "indexmap",
+ "log",
+ "opener",
+ "palette",
+ "pathfinding",
+ "pollster",
+ "rfd",
+ "serde",
+ "serde-wasm-bindgen",
+ "uuid",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "jpeg-decoder"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2367,39 +2400,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
-]
-
-[[package]]
-name = "obamify"
-version = "0.3.0"
-dependencies = [
- "bytemuck",
- "color_quant",
- "console_error_panic_hook",
- "eframe",
- "egui",
- "egui-wgpu",
- "egui_extras",
- "env_logger",
- "frand",
- "futures",
- "futures-intrusive",
- "gif",
- "image",
- "indexmap",
- "log",
- "opener",
- "palette",
- "pathfinding",
- "pollster",
- "rfd",
- "serde",
- "serde-wasm-bindgen",
- "uuid",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "wgpu",
 ]
 
 [[package]]

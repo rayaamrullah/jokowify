@@ -1,7 +1,9 @@
 [package]
-name = "obamify"
+name = "jokowify"
 version = "0.3.0"
-authors = ["Spu7Nix"]
+authors = ["Spu7Nix", "Raya Amrullah"]
+repository = "https://github.com/rayaamrullah/jokowify"
+description = "revolutionary new technology that turns any image into jokowi"
 edition = "2024"
 include = ["LICENSE-MIT", "**/*.rs", "Cargo.toml"]
 rust-version = "1.85"
