@@ -53,6 +53,16 @@ Workers (assets-only, temporary dev):
 wrangler deploy      # uses wrangler.jsonc -> jokowify-dev.<account>.workers.dev
 ```
 
+# Mobile & drawing
+
+The toolbar switches to a touch layout below 620 px: the main action gets its own row,
+buttons grow to ~42 px, and the canvas takes the remaining height. Nothing extra is shipped —
+the responsive rules compile into the same wasm.
+
+Drawing mode (the pencil) now runs in browsers too. The native build still refines the drawing
+on a background thread; browsers have no threads, so the web build paints directly into the
+cell colours as you drag. A pointer release ends the stroke.
+
 # How it works
 
 magic

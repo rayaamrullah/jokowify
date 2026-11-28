@@ -1,6 +1,5 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{Arc, atomic::AtomicBool};
-#[cfg(not(target_arch = "wasm32"))]
 pub mod drawing_process;
 pub mod util;
 

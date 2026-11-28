@@ -7,20 +7,17 @@ pub mod preset;
 #[cfg(target_arch = "wasm32")]
 pub use crate::app::calculate::worker::worker_entry;
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc;
 use std::{
     num::NonZeroU64,
     sync::{Arc, RwLock},
 };
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::AtomicU32;
 
 use bytemuck::{Pod, Zeroable};
 use eframe::CreationContext;
 use egui_wgpu::{self, wgpu};
-#[cfg(not(target_arch = "wasm32"))]
 use uuid::Uuid;
 use wgpu::util::DeviceExt;
 
@@ -63,7 +60,6 @@ const DEFAULT_RESOLUTION: u32 = 1024;
 
 pub enum GuiMode {
     Transform,
-    #[cfg(not(target_arch = "wasm32"))]
     Draw,
 }
 
@@ -83,9 +79,7 @@ pub struct JokowifyApp {
     size: (u32, u32),
     seed_count: u32,
 
-    #[cfg(not(target_arch = "wasm32"))]
     progress_tx: mpsc::SyncSender<ProgressMsg>,
-    #[cfg(not(target_arch = "wasm32"))]
     progress_rx: mpsc::Receiver<ProgressMsg>,
 
     #[cfg(target_arch = "wasm32")]
@@ -101,7 +95,6 @@ pub struct JokowifyApp {
     seeds: Vec<SeedPos>,
     colors: Arc<RwLock<Vec<SeedColor>>>,
 
-    #[cfg(not(target_arch = "wasm32"))]
     pixeldata: Arc<RwLock<Vec<calculate::drawing_process::PixelData>>>,
 
     // EGUI texture id for presenting the shaded RGBA texture
@@ -152,13 +145,11 @@ pub struct JokowifyApp {
     jfa_bg_b_to_a: wgpu::BindGroup,
     shade_bg: wgpu::BindGroup,
     preview_image: Option<image::ImageBuffer<image::Rgb<u8>, Vec<u8>>>,
-    #[cfg(not(target_arch = "wasm32"))]
     stroke_count: u32,
 
     frame_count: u32,
 
     gui: gui::GuiState,
-    #[cfg(not(target_arch = "wasm32"))]
     current_drawing_id: Arc<AtomicU32>,
     current_filter_mode: wgpu::FilterMode,
 
@@ -239,8 +230,7 @@ impl JokowifyApp {
         self.gui.current_preset = change_index;
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn canvas_sim(
+        pub fn canvas_sim(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -745,7 +735,6 @@ impl JokowifyApp {
             ],
         });
 
-        #[cfg(not(target_arch = "wasm32"))]
         let (progress_tx, progress_rx) = mpsc::sync_channel::<ProgressMsg>(1);
 
         Self {
@@ -754,7 +743,6 @@ impl JokowifyApp {
 
             seeds,
             colors: Arc::new(RwLock::new(colors)),
-            #[cfg(not(target_arch = "wasm32"))]
             pixeldata: Arc::new(RwLock::new(
                 calculate::drawing_process::PixelData::init_canvas(0),
             )),
@@ -790,17 +778,13 @@ impl JokowifyApp {
             jfa_bg_b_to_a,
             shade_bg,
             //prev_frame_time: std::time::Instant::now(),
-            #[cfg(not(target_arch = "wasm32"))]
             progress_tx,
-            #[cfg(not(target_arch = "wasm32"))]
             progress_rx,
             gif_recorder: gif_recorder::GifRecorder::new(),
             preview_image: None,
-            #[cfg(not(target_arch = "wasm32"))]
             stroke_count: 0,
             gui: gui::GuiState::default(presets, random_preset, has_jokowified_once),
             frame_count: 0,
-            #[cfg(not(target_arch = "wasm32"))]
             current_drawing_id: Arc::new(AtomicU32::new(0)),
             #[cfg(target_arch = "wasm32")]
             worker: None,
@@ -1581,7 +1565,6 @@ impl JokowifyApp {
         );
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn draw(
         &mut self,
         last_mouse_pos: Option<(f32, f32)>,
@@ -1682,7 +1665,6 @@ impl JokowifyApp {
         });
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn handle_drawing(
         &mut self,
         ctx: &egui::Context,
@@ -1722,7 +1704,6 @@ impl JokowifyApp {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn init_canvas(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         let blank = image::load_from_memory(include_bytes!("./app/calculate/blank.png"))
             .unwrap()
@@ -1741,6 +1722,12 @@ impl JokowifyApp {
         self.current_drawing_id
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
+        // The native build keeps a thread refining the drawing in the background.
+        // Browsers have no threads, so the web build paints instantly instead.
+        #[cfg(target_arch = "wasm32")]
+        let _ = (&settings, &source);
+
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::spawn({
             let tx = self.progress_tx.clone();
             let colors = Arc::clone(&self.colors);
@@ -1771,9 +1758,7 @@ impl JokowifyApp {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 const DRAWING_ALPHA: f32 = 0.5;
-#[cfg(not(target_arch = "wasm32"))]
 fn point_to_line_dist(px: f32, py: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
     let dx = x1 - x0;
     let dy = y1 - y0;
