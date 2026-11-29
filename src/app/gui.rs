@@ -129,6 +129,73 @@ fn hide_icons() {
     }
 }
 
+
+/// One place for the visual language: dark canvas, warm accent, generous spacing.
+pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(224, 164, 88);
+pub(crate) const SURFACE: egui::Color32 = egui::Color32::from_rgb(24, 26, 32);
+pub(crate) const SURFACE_HI: egui::Color32 = egui::Color32::from_rgb(34, 37, 46);
+pub(crate) const HAIRLINE: egui::Color32 = egui::Color32::from_rgb(44, 48, 58);
+pub(crate) const MUTED: egui::Color32 = egui::Color32::from_rgb(150, 156, 170);
+
+fn install_theme(ctx: &egui::Context) {
+    use egui::CornerRadius;
+
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = egui::Color32::from_rgb(14, 15, 19);
+    v.window_fill = SURFACE;
+    v.extreme_bg_color = egui::Color32::from_rgb(9, 10, 13);
+    v.faint_bg_color = SURFACE_HI;
+    v.override_text_color = Some(egui::Color32::from_rgb(236, 238, 242));
+    v.window_corner_radius = CornerRadius::same(14);
+    v.menu_corner_radius = CornerRadius::same(12);
+    v.window_shadow = egui::epaint::Shadow {
+        offset: [0, 8],
+        blur: 24,
+        spread: 0,
+        color: egui::Color32::from_black_alpha(120),
+    };
+    v.popup_shadow = v.window_shadow;
+
+    for w in [
+        &mut v.widgets.noninteractive,
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+        &mut v.widgets.open,
+    ] {
+        w.corner_radius = CornerRadius::same(10);
+    }
+    v.widgets.noninteractive.bg_fill = SURFACE;
+    v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, HAIRLINE);
+    v.widgets.inactive.bg_fill = SURFACE_HI;
+    v.widgets.inactive.weak_bg_fill = SURFACE_HI;
+    v.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+    v.widgets.hovered.bg_fill = egui::Color32::from_rgb(46, 50, 62);
+    v.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(46, 50, 62);
+    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.5));
+    v.widgets.active.bg_fill = ACCENT;
+    v.widgets.active.weak_bg_fill = ACCENT;
+    v.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::BLACK);
+    v.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    v.widgets.open.bg_stroke = egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.6));
+    v.selection.bg_fill = ACCENT.gamma_multiply(0.35);
+    v.selection.stroke = egui::Stroke::new(1.0, ACCENT);
+    let mut style = (*ctx.style()).clone();
+    style.visuals = v;
+    style.spacing.item_spacing = egui::vec2(9.0, 9.0);
+    style.spacing.button_padding = egui::vec2(14.0, 8.0);
+    style.spacing.menu_margin = egui::Margin::same(8);
+    use egui::{FontFamily, FontId, TextStyle};
+    let mut text = std::collections::BTreeMap::new();
+    text.insert(TextStyle::Heading, FontId::new(20.0, FontFamily::Proportional));
+    text.insert(TextStyle::Body, FontId::new(14.5, FontFamily::Proportional));
+    text.insert(TextStyle::Button, FontId::new(14.5, FontFamily::Proportional));
+    text.insert(TextStyle::Small, FontId::new(12.0, FontFamily::Proportional));
+    style.text_styles = text;
+    style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, HAIRLINE);
+    ctx.set_style(style);
+}
+
 impl App for JokowifyApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, "presets", &self.gui.presets);
@@ -138,6 +205,15 @@ impl App for JokowifyApp {
         let Some(rs) = frame.wgpu_render_state() else {
             return;
         };
+
+        // eframe can end up reporting the device pixel ratio while the canvas is
+        // allocated in CSS pixels, which doubles every widget. Pin 1 point = 1 CSS px.
+        #[cfg(target_arch = "wasm32")]
+        if (ctx.pixels_per_point() - 1.0).abs() > 0.01 {
+            ctx.set_pixels_per_point(1.0);
+        }
+
+        install_theme(ctx);
 
         let device = &rs.device;
         // Resize handling (match the egui "central panel" size)
@@ -288,8 +364,8 @@ impl App for JokowifyApp {
 
         if compact {
             let mut style = (*ctx.style()).clone();
-            style.spacing.interact_size.y = 42.0;
-            style.spacing.button_padding = egui::vec2(12.0, 10.0);
+            style.spacing.interact_size.y = 38.0;
+            style.spacing.button_padding = egui::vec2(12.0, 6.0);
             style.spacing.item_spacing = egui::vec2(8.0, 8.0);
             ctx.set_style(style);
         }
@@ -306,6 +382,38 @@ impl App for JokowifyApp {
                     egui::Layout::top_down(egui::Align::Min)
                 },
                 |ui| {
+                    if !compact {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("jokowify")
+                                    .heading()
+                                    .color(egui::Color32::from_rgb(236, 238, 242)),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let (tag, color) = match self.gui.mode {
+                                        GuiMode::Transform => ("TRANSFORM", MUTED),
+                                        GuiMode::Draw => ("DRAW", ACCENT),
+                                    };
+                                    egui::Frame::new()
+                                        .fill(color.gamma_multiply(0.16))
+                                        .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.55)))
+                                        .corner_radius(6)
+                                        .inner_margin(egui::Margin::symmetric(8, 3))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                egui::RichText::new(tag)
+                                                    .size(11.0)
+                                                    .color(color)
+                                                    .strong(),
+                                            );
+                                        });
+                                },
+                            );
+                        });
+                        ui.add_space(4.0);
+                    }
                     match self.gui.mode {
                         GuiMode::Draw => {
                             ui.horizontal(|ui| {
@@ -357,23 +465,52 @@ impl App for JokowifyApp {
                                 ui.horizontal(|ui| {
                                     let play_w = (ui.available_width() - 52.0).max(80.0);
                                     let play = egui::Button::new("▶ play")
-                                        .min_size(egui::vec2(play_w, 42.0));
+                                        .min_size(egui::vec2(play_w, 38.0));
                                     if ui.add(play).clicked() {
                                         self.gui.animate = true;
                                         self.sim.prepare_play(&mut self.seeds, self.reverse);
                                     }
                                     self.ui_draw_button(ui, device, &rs.queue);
                                 });
-                                ui.horizontal_wrapped(|ui| {
-                                    self.ui_preset_combo(ui, device, &rs.queue, compact);
-                                    self.ui_save_gif_button(ui, device, &rs.queue);
+                                ui.horizontal(|ui| {
+                                    // Cycle button instead of a dropdown: one tap, fixed width,
+                                    // no popup that can land off-screen.
+                                    let name = self.sim.name();
+                                    let label = if name.chars().count() > 12 {
+                                        let short: String = name.chars().take(11).collect();
+                                        format!("{} >", short)
+                                    } else {
+                                        format!("{} >", name)
+                                    };
                                     if ui
-                                        .add(egui::Checkbox::new(&mut self.reverse, "reverse"))
-                                        .changed()
+                                        .add_sized([78.0, 38.0], egui::Button::new(label))
+                                        .on_hover_text("next preset")
+                                        .clicked()
                                     {
-                                        // Reloading the sim keeps the checkbox honest.
+                                        let next = (self.gui.current_preset + 1) % self.gui.presets.len();
+                                        let preset = self.gui.presets[next].clone();
+                                        self.change_sim(device, &rs.queue, preset, next);
+                                        self.gui.current_preset = next;
+                                        self.gui.animate = true;
+                                    }
+                                    let rev = egui::Button::new(if self.reverse { "rev" } else { "rev" })
+                                        .fill(if self.reverse { ACCENT.gamma_multiply(0.25) } else { SURFACE_HI });
+                                    if ui
+                                        .add_sized([40.0, 38.0], rev)
+                                        .on_hover_text("reverse gif")
+                                        .clicked()
+                                    {
+                                        self.reverse = !self.reverse;
                                         self.gui.animate = true;
                                         self.reset_sim(device, &rs.queue);
+                                    }
+                                    let gif = egui::Button::new("gif");
+                                    if ui
+                                        .add_sized([40.0, 38.0], gif)
+                                        .on_hover_text("save gif")
+                                        .clicked()
+                                    {
+                                        self.start_gif_recording(device, &rs.queue);
                                     }
                                 });
                             } else {
@@ -1350,6 +1487,16 @@ impl JokowifyApp {
             b
         };
 
+        let primary = |text: &str| {
+            egui::Button::new(
+                egui::RichText::new(text)
+                    .color(egui::Color32::from_rgb(24, 18, 8))
+                    .strong(),
+            )
+            .fill(ACCENT)
+            .stroke(egui::Stroke::NONE)
+        };
+
         let response = if !self.gui.has_jokowified_once {
             // Pulse the outline until the user has tried it once.
             let time = ui.input(|i| i.time);
@@ -1359,10 +1506,17 @@ impl JokowifyApp {
                 (120.0 + pulse * 135.0) as u8,
                 (200.0 + pulse * 55.0) as u8,
             );
-            ui.add(make("jokowify new image").stroke(egui::Stroke::new(1.5_f32, glow_color)))
+            ui.add(primary("jokowify new image").stroke(egui::Stroke::new(2.0_f32, glow_color)))
         } else {
-            ui.add(make("jokowify new image"))
+            ui.add(primary("jokowify new image").min_size(egui::vec2(
+                width.unwrap_or(0.0),
+                42.0,
+            )))
         };
+
+        if response.has_focus() {
+            ui.memory_mut(|m| m.surrender_focus(response.id));
+        }
 
         if response.clicked() {
             if let Some((ref img, ref settings)) = self.gui.saved_config {
@@ -1405,6 +1559,7 @@ impl JokowifyApp {
                                 ui.label("choose preset:");
                             }
                             egui::ComboBox::from_label("")
+                                .width(if compact { 132.0 } else { 190.0 })
                                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                                 .selected_text({
                                     let name = self.sim.name();
@@ -1503,35 +1658,33 @@ impl JokowifyApp {
 
     }
 
+    fn start_gif_recording(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.gif_recorder.status = GifStatus::Recording;
+        self.gif_recorder.encoder = None;
+        if let Err(err) = self
+            .gif_recorder
+            .init_encoder(self.colors.read().unwrap().as_ref())
+        {
+            self.gif_recorder.status = GifStatus::Error(err.to_string());
+        } else {
+            self.resize_textures(device, (GIF_RESOLUTION, GIF_RESOLUTION), false);
+            self.reset_sim(device, queue);
+            self.gui.animate = true;
+            for _ in 0..20 {
+                self.sim.update(&mut self.seeds, self.size.0);
+            }
+        }
+    }
+
     fn ui_save_gif_button(&mut self, ui: &mut egui::Ui, device: &wgpu::Device, queue: &wgpu::Queue) {
-        if ui
-            .button(if self.reverse {
-                                "save reverse gif"
-                            } else {
-                                "save gif"
-                            })
-                            .clicked()
-                        {
-                            self.gif_recorder.status = GifStatus::Recording;
-                            self.gif_recorder.encoder = None;
-                            if let Err(err) = self
-                                .gif_recorder
-                                .init_encoder(self.colors.read().unwrap().as_ref())
-                            {
-                                self.gif_recorder.status = GifStatus::Error(err.to_string());
-                            } else {
-                                self.resize_textures(
-                                    device,
-                                    (GIF_RESOLUTION, GIF_RESOLUTION),
-                                    false,
-                                );
-                                self.reset_sim(device, queue);
-                                self.gui.animate = true;
-                                for _ in 0..20 {
-                                    self.sim.update(&mut self.seeds, self.size.0);
-                                }
-                            }
-                        }
+        let label = if self.reverse {
+            "save reverse gif"
+        } else {
+            "save gif"
+        };
+        if ui.button(label).clicked() {
+            self.start_gif_recording(device, queue);
+        }
     }
 
     fn ui_draw_button(&mut self, ui: &mut egui::Ui, device: &wgpu::Device, queue: &wgpu::Queue) {
