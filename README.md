@@ -10,7 +10,7 @@ This is a fork of [obamify](https://github.com/Spu7Nix/obamify) by Spu7Nix. Same
 
 ## How to use
 
-The toolbar at the top drives everything. Pick one of the saved transformations, or press "jokowify new image" and drop in your own photo. Both the source and the target can be cropped to a square, and here is the tip that actually matters: if both images are faces, line the eyes up.
+The toolbar at the top (and bottom in phone) drives everything. Pick one of the saved transformations, or press "jokowify new image" and drop in your own photo. Both the source and the target can be cropped to a square, and here is the tip that actually matters: if both images are faces, line the eyes up.
 
 Three extra knobs, if you want them:
 
@@ -61,9 +61,7 @@ Ready for Arweave / ar.io:
 
 That builds, zips `dist/` into `jokowify-web.zip`, and reminds you to upload it as a folder manifest. Point an ArNS name at the manifest id once it lands.
 
-## Phones and drawing
-
-Below 620 px the layout switches to touch. The main button sits under the title, and the preset picker, play, reverse and gif move to a bar at the bottom, within thumb reach. Every target is 44 px tall. None of that adds weight to the wasm.
+## Drawing
 
 The pencil opens drawing mode. On desktop a background thread keeps rearranging what you draw. Browsers have no threads, so the web build does the same work a slice at a time, then stops after a moment.
 
@@ -73,7 +71,7 @@ Opening the page with `?draw` at the end of the URL jumps straight into drawing 
 
 ## How it works
 
-magic
+black magic
 
 ## License
 
