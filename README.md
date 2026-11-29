@@ -6,7 +6,7 @@ a tribute for our president for his dedication to the nation
 
 ![example](example.gif)
 
-Try it at [jokowify.zone.id](https://jokowify.zone.id). The same build lives on Arweave, so it stays up even if that domain doesn't.
+Try it at [jokowify.zone.id](https://jokowify.zone.id). The same build lives on Arweave, so it stays up even if that domain doesn't: [turbo-gateway.com/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY](https://turbo-gateway.com/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY/).
 
 This is a fork of [obamify](https://github.com/Spu7Nix/obamify) by Spu7Nix. Same engine, different face. The algorithm, the renderer and most of the UI are his work, not mine.
 
@@ -73,7 +73,16 @@ npx @ardrive/turbo-sdk upload-folder --folder-path release --index-file index.ht
 2. In the zone.id panel, set the two NS records Cloudflare gives you.
 3. Once Cloudflare says the zone is active, run `wrangler deploy` inside `domain/`. It attaches the domain and makes the DNS record itself.
 
-To pin one exact upload instead of following the ArNS name, set `MANIFEST_ID` in `domain/wrangler.jsonc`.
+Right now the domain is pinned to one upload with `MANIFEST_ID` in `domain/wrangler.jsonc`. Clear it to follow the ArNS name instead.
+
+### Releases
+
+Every upload below is permanent. Any Arweave gateway can serve one by its id, `https://<gateway>/<manifest id>/`.
+
+| date | manifest id | notes |
+|---|---|---|
+| 2026-11-30 | [`ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY`](https://turbo-gateway.com/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY/) | first release, commit 0e7f0ba. what jokowify.zone.id serves. |
+| 2026-11-30 | `TJ3esZQAenuipDAcyhjGt7HuiBlTQFd95e4yqe0pw2Q` | broken, don't use. uploaded from a half-built `dist/`, no index.html. |
 
 ## Drawing
 
