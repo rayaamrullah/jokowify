@@ -832,6 +832,11 @@ impl App for JokowifyApp {
                             );
 
                             if matches!(self.gui.mode, GuiMode::Draw) {
+                                // Cells settle into place after a stroke; without an explicit
+                                // repaint request the canvas looks frozen once the finger lifts.
+                                if self.gui.animate {
+                                    ctx.request_repaint();
+                                }
                                 // The blank canvas is white on white; outline it.
                                 ui.painter().rect_stroke(
                                     image.rect,
