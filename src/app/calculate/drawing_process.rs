@@ -287,6 +287,10 @@ pub struct DrawRefiner {
     rng: frand::Rand,
     sidelen: u32,
     proximity_importance: i64,
+    /// Batches left before going quiet. Hill climbing on this objective cycles
+    /// instead of converging, so refinement is bounded: it runs after a stroke,
+    /// then stops.
+    batches_left: u32,
 }
 
 impl DrawRefiner {
@@ -327,6 +331,7 @@ impl DrawRefiner {
             rng: frand::Rand::with_seed(12345),
             sidelen: settings.sidelen,
             proximity_importance: settings.proximity_importance,
+            batches_left: 0,
         })
     }
 
@@ -356,6 +361,11 @@ impl DrawRefiner {
             .collect()
     }
 
+    /// Allow `batches` more refinement batches (called after a stroke).
+    pub fn kick(&mut self, batches: u32) {
+        self.batches_left = self.batches_left.saturating_add(batches);
+    }
+
     /// Returns fresh assignments when anything moved.
     pub fn step(
         &mut self,
@@ -378,6 +388,11 @@ impl DrawRefiner {
                 max_dist(frame_count.saturating_sub(pd.last_edited))
             }
         };
+
+        if self.batches_left == 0 {
+            return None;
+        }
+        self.batches_left -= 1;
 
         let sidelen = self.sidelen;
         let mut swaps_made = 0usize;
@@ -420,12 +435,28 @@ impl DrawRefiner {
                 self.proximity_importance,
             ) + stroke_reward(apos, bpos, pixel_data, &self.pixels, frame_count);
 
-            let improvement_a = self.pixels[apos].h - b_on_a_h;
-            let improvement_b = self.pixels[bpos].h - a_on_b_h;
-            if improvement_a + improvement_b > 0 {
+            // Score where the two pixels sit *right now*, freshly. Using the cached
+            // `h` from an earlier colour snapshot makes good swaps look bad and vice
+            // versa, which is what turned the canvas into permanent noise.
+            let h_a_now = self.pixels[apos].calc_drawing_heuristic(
+                (ax, ay),
+                t_a,
+                self.weights[apos],
+                colors,
+                self.proximity_importance,
+            ) + stroke_reward(apos, apos, pixel_data, &self.pixels, frame_count);
+            let h_b_now = self.pixels[bpos].calc_drawing_heuristic(
+                (bx, by),
+                t_b,
+                self.weights[bpos],
+                colors,
+                self.proximity_importance,
+            ) + stroke_reward(bpos, bpos, pixel_data, &self.pixels, frame_count);
+
+            if (h_a_now - a_on_b_h) + (h_b_now - b_on_a_h) > 0 {
                 self.pixels.swap(apos, bpos);
-                self.pixels[apos].update_heuristic(b_on_a_h);
-                self.pixels[bpos].update_heuristic(a_on_b_h);
+                self.pixels[apos].update_heuristic(a_on_b_h);
+                self.pixels[bpos].update_heuristic(h_b_now);
                 swaps_made += 1;
             }
         }
@@ -441,6 +472,34 @@ impl DrawRefiner {
 #[cfg(test)]
 mod refiner_tests {
     use super::*;
+
+    #[test]
+    fn refiner_stops_after_its_budget() {
+        let n = DRAWING_CANVAS_SIZE;
+        let img = vec![255u8; n * n * 3];
+        let source = UnprocessedPreset {
+            name: "t".into(),
+            width: n as u32,
+            height: n as u32,
+            source_img: img,
+        };
+        let settings = GenerationSettings::default(uuid::Uuid::new_v4(), "t".into());
+        let colors = vec![SeedColor::from_rgba([0.2, 0.4, 0.9, 1.0]); n * n];
+        let pixel_data = PixelData::init_canvas(0);
+
+        let mut refiner = DrawRefiner::new(source, settings, &colors).unwrap();
+        refiner.kick(10);
+        let mut ran = 0;
+        for _ in 0..100 {
+            if refiner.batches_left == 0 {
+                break;
+            }
+            refiner.step(20_000, &colors, &pixel_data, 0);
+            ran += 1;
+        }
+        assert_eq!(ran, 10, "expected exactly the requested batches");
+        assert!(refiner.step(20_000, &colors, &pixel_data, 0).is_none());
+    }
 
     #[test]
     fn refiner_moves_cells_towards_the_drawing() {
@@ -472,6 +531,7 @@ mod refiner_tests {
         let pixel_data = PixelData::init_canvas(0);
 
         let mut refiner = DrawRefiner::new(source, settings, &colors).unwrap();
+        refiner.kick(200);
         let before = refiner.assignments();
         let mut changed = false;
         for _ in 0..200 {

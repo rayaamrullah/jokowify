@@ -112,8 +112,6 @@ pub struct JokowifyApp {
     draw_pixels: Vec<calculate::drawing_process::PixelData>,
     #[cfg(target_arch = "wasm32")]
     draw_dirty: bool,
-    #[cfg(target_arch = "wasm32")]
-    draw_idle_frames: u32,
 
     // EGUI texture id for presenting the shaded RGBA texture
     egui_tex_id: Option<egui::TextureId>,
@@ -811,8 +809,6 @@ impl JokowifyApp {
             draw_pixels: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             draw_dirty: false,
-            #[cfg(target_arch = "wasm32")]
-            draw_idle_frames: 0,
             current_drawing_id: Arc::new(AtomicU32::new(0)),
             #[cfg(target_arch = "wasm32")]
             worker: None,
@@ -1705,17 +1701,13 @@ impl JokowifyApp {
 
         if self.draw_dirty {
             self.draw_dirty = false;
-            self.draw_idle_frames = 0;
             self.draw_colors = self.colors.read().unwrap().clone();
             self.draw_pixels = self.pixeldata.read().unwrap().clone();
+            // ~1.5 s of refinement per stroke, then it goes quiet. The objective
+            // cycles instead of converging, so it must be bounded by design.
             if let Some(refiner) = self.draw_refiner.as_mut() {
-                refiner.refresh(&self.draw_colors, &self.draw_pixels);
+                refiner.kick(90);
             }
-        }
-
-        // Nothing has moved for a while: stop burning frames until the next stroke.
-        if self.draw_idle_frames > 90 && !self.draw_dirty {
-            return;
         }
 
         let Some(mut refiner) = self.draw_refiner.take() else {
@@ -1731,9 +1723,6 @@ impl JokowifyApp {
             ) {
                 self.sim.set_assignments(assignments, self.size.0);
                 ctx.request_repaint();
-                self.draw_idle_frames = 0;
-            } else {
-                self.draw_idle_frames = self.draw_idle_frames.saturating_add(1);
             }
         }
 
