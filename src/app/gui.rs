@@ -494,6 +494,7 @@ impl App for JokowifyApp {
                                     self.ui_draw_button(ui, device, &rs.queue);
                                 });
                                 ui.horizontal(|ui| {
+                                    ui.spacing_mut().button_padding = egui::vec2(7.0, 6.0);
                                     // Dropdown, but the popup is anchored to the button so it
                                     // cannot land off-screen the way a wide combo could.
                                     let name = self.sim.name();
@@ -505,8 +506,8 @@ impl App for JokowifyApp {
                                     };
                                     let mut picked: Option<usize> = None;
                                     ui.scope(|ui| {
-                                        ui.set_max_width(84.0);
-                                        ui.menu_button(label, |ui| {
+                                        ui.set_max_width(96.0);
+                                        ui.menu_button(egui::RichText::new(label).size(11.5), |ui| {
                                             for (i, p) in
                                                 self.gui.presets.clone().iter().enumerate()
                                             {
@@ -530,10 +531,10 @@ impl App for JokowifyApp {
                                         self.gui.animate = true;
                                     }
 
-                                    let rev = egui::Button::new("reverse")
+                                    let rev = egui::Button::new(egui::RichText::new("reverse").size(11.5))
                                         .fill(if self.reverse { ACCENT.gamma_multiply(0.25) } else { SURFACE_HI });
                                     if ui
-                                        .add_sized([56.0, 34.0], rev)
+                                        .add(rev)
                                         .on_hover_text("reverse gif")
                                         .clicked()
                                     {
@@ -541,9 +542,9 @@ impl App for JokowifyApp {
                                         self.gui.animate = true;
                                         self.reset_sim(device, &rs.queue);
                                     }
-                                    let gif = egui::Button::new("gif");
+                                    let gif = egui::Button::new(egui::RichText::new("gif").size(11.5));
                                     if ui
-                                        .add_sized([34.0, 34.0], gif)
+                                        .add(gif)
                                         .on_hover_text("save gif")
                                         .clicked()
                                     {
@@ -1542,7 +1543,7 @@ impl JokowifyApp {
             .stroke(egui::Stroke::NONE)
         };
 
-        let response = if !self.gui.has_jokowified_once {
+        let mut response = if !self.gui.has_jokowified_once {
             // Pulse the outline until the user has tried it once.
             let time = ui.input(|i| i.time);
             let pulse = ((time * 2.0).sin() * 0.5 + 0.5) as f32;
@@ -1559,9 +1560,8 @@ impl JokowifyApp {
             )))
         };
 
-        if response.has_focus() {
-            ui.memory_mut(|m| m.surrender_focus(response.id));
-        }
+        // A tap should not leave a keyboard-focus ring behind.
+        response.surrender_focus();
 
         if response.clicked() {
             if let Some((ref img, ref settings)) = self.gui.saved_config {
