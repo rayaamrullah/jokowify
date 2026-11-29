@@ -453,6 +453,11 @@ impl App for JokowifyApp {
                                 }
                             });
 
+                            #[cfg(target_arch = "wasm32")]
+                            ui.horizontal(|ui| {
+                                self.ui_color_palette(ui);
+                            });
+
                             while let Some(msg) = self.get_latest_msg() {
                                 match msg {
                                     ProgressMsg::UpdatePreview {
@@ -1071,53 +1076,6 @@ impl App for JokowifyApp {
                     },
                 );
             });
-        // Touch has no hover, so the desktop hover-picker never appears on phones.
-        // Show a always-visible palette instead.
-        #[cfg(target_arch = "wasm32")]
-        if matches!(self.gui.mode, GuiMode::Draw) {
-            egui::Area::new("drawing_palette".into())
-                .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(12.0, -84.0))
-                .show(ctx, |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            for hex in [0x000000u32, 0x86d9e3, 0x383232, 0xD49976, 0x793025] {
-                                let color = egui::Color32::from_rgb(
-                                    ((hex >> 16) & 0xFF) as u8,
-                                    ((hex >> 8) & 0xFF) as u8,
-                                    (hex & 0xFF) as u8,
-                                );
-                                let (rect, resp) = ui.allocate_exact_size(
-                                    egui::vec2(30.0, 30.0),
-                                    egui::Sense::click(),
-                                );
-                                ui.painter().circle_filled(rect.center(), 13.0, color);
-                                let selected = {
-                                    let c = self.gui.drawing_color;
-                                    (c[0] * 255.0).round() as u32 == ((hex >> 16) & 0xFF)
-                                        && (c[1] * 255.0).round() as u32 == ((hex >> 8) & 0xFF)
-                                        && (c[2] * 255.0).round() as u32 == (hex & 0xFF)
-                                };
-                                if selected {
-                                    ui.painter().circle_stroke(
-                                        rect.center(),
-                                        15.0,
-                                        egui::Stroke::new(2.0, egui::Color32::WHITE),
-                                    );
-                                }
-                                if resp.clicked() {
-                                    self.gui.drawing_color = [
-                                        ((hex >> 16) & 0xFF) as f32 / 255.0,
-                                        ((hex >> 8) & 0xFF) as f32 / 255.0,
-                                        (hex & 0xFF) as f32 / 255.0,
-                                        DRAWING_ALPHA,
-                                    ];
-                                }
-                            }
-                        });
-                    });
-                });
-        }
-
         #[cfg(not(target_arch = "wasm32"))]
         if matches!(self.gui.mode, GuiMode::Draw) {
             let number_keys = [
@@ -1738,6 +1696,38 @@ impl JokowifyApp {
         };
         if ui.button(label).clicked() {
             self.start_gif_recording(device, queue);
+        }
+    }
+
+    /// Colour swatches for the drawing mode (touch has no hover picker).
+    fn ui_color_palette(&mut self, ui: &mut egui::Ui) {
+        for hex in [0x000000u32, 0x86d9e3, 0x383232, 0xD49976, 0x793025] {
+            let color = egui::Color32::from_rgb(
+                ((hex >> 16) & 0xFF) as u8,
+                ((hex >> 8) & 0xFF) as u8,
+                (hex & 0xFF) as u8,
+            );
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::click());
+            ui.painter().circle_filled(rect.center(), 14.0, color);
+            let c = self.gui.drawing_color;
+            let selected = (c[0] * 255.0).round() as u32 == ((hex >> 16) & 0xFF)
+                && (c[1] * 255.0).round() as u32 == ((hex >> 8) & 0xFF)
+                && (c[2] * 255.0).round() as u32 == (hex & 0xFF);
+            if selected {
+                ui.painter().circle_stroke(
+                    rect.center(),
+                    16.0,
+                    egui::Stroke::new(2.0, egui::Color32::WHITE),
+                );
+            }
+            if resp.clicked() {
+                self.gui.drawing_color = [
+                    ((hex >> 16) & 0xFF) as f32 / 255.0,
+                    ((hex >> 8) & 0xFF) as f32 / 255.0,
+                    (hex & 0xFF) as f32 / 255.0,
+                    DRAWING_ALPHA,
+                ];
+            }
         }
     }
 
