@@ -62,10 +62,10 @@ wrangler deploy
 
 ```bash
 ./scripts/package.sh
-npx @ardrive/turbo-sdk upload-folder --folder-path dist --index-file index.html --wallet-file <wallet.json>
+npx @ardrive/turbo-sdk upload-folder --folder-path release --index-file index.html --wallet-file <wallet.json>
 ```
 
-`package.sh` builds and strips the empty files trunk leaves behind. The upload prints a manifest id. Point the ArNS name `jokowify` at it and the app shows up at `jokowify.ar.io`. Shipping a new version is the same two steps plus moving the name. Old uploads stay reachable by their own id.
+`package.sh` builds into `release/` and checks it: index.html present, no hidden or empty files, every file the page loads accounted for. Upload `release/`, never `dist/`. trunk rewrites `dist/` whenever it runs, and a half-finished build there has no index.html. The upload prints a manifest id. Point the ArNS name `jokowify` at it and the app shows up at `jokowify.ar.io`. Shipping a new version is the same two steps plus moving the name. Old uploads stay reachable by their own id.
 
 **The domain.** ar.io gateways only answer for their own hostnames, so `jokowify.zone.id` goes through a small Worker in `domain/` that forwards every request to `jokowify.ar.io`, falling back to other gateways. It keeps no copy of the site. To set it up:
 

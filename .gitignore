@@ -20,3 +20,4 @@ work/
 
 # wrangler local state and caches
 .wrangler/
+release
