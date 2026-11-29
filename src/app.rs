@@ -35,6 +35,12 @@ pub struct SeedColor {
     rgba: [f32; 4],
 }
 
+impl SeedColor {
+    pub fn from_rgba(rgba: [f32; 4]) -> Self {
+        Self { rgba }
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct ParamsCommon {
@@ -96,6 +102,18 @@ pub struct JokowifyApp {
     colors: Arc<RwLock<Vec<SeedColor>>>,
 
     pixeldata: Arc<RwLock<Vec<calculate::drawing_process::PixelData>>>,
+
+    // Web: incremental refinement, budgeted per frame (no threads in the browser).
+    #[cfg(target_arch = "wasm32")]
+    draw_refiner: Option<calculate::drawing_process::DrawRefiner>,
+    #[cfg(target_arch = "wasm32")]
+    draw_colors: Vec<SeedColor>,
+    #[cfg(target_arch = "wasm32")]
+    draw_pixels: Vec<calculate::drawing_process::PixelData>,
+    #[cfg(target_arch = "wasm32")]
+    draw_dirty: bool,
+    #[cfg(target_arch = "wasm32")]
+    draw_idle_frames: u32,
 
     // EGUI texture id for presenting the shaded RGBA texture
     egui_tex_id: Option<egui::TextureId>,
@@ -785,6 +803,16 @@ impl JokowifyApp {
             stroke_count: 0,
             gui: gui::GuiState::default(presets, random_preset, has_jokowified_once),
             frame_count: 0,
+            #[cfg(target_arch = "wasm32")]
+            draw_refiner: None,
+            #[cfg(target_arch = "wasm32")]
+            draw_colors: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
+            draw_pixels: Vec::new(),
+            #[cfg(target_arch = "wasm32")]
+            draw_dirty: false,
+            #[cfg(target_arch = "wasm32")]
+            draw_idle_frames: 0,
             current_drawing_id: Arc::new(AtomicU32::new(0)),
             #[cfg(target_arch = "wasm32")]
             worker: None,
@@ -1657,12 +1685,56 @@ impl JokowifyApp {
             },
         );
 
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.draw_dirty = true;
+        }
+
         // Keep the buffer for backward compatibility if needed elsewhere
         self.color_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("colors"),
             contents: bytemuck::cast_slice(&*colors),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
+    }
+
+    /// Web: advance the drawing refiner by a small budget for this frame.
+    #[cfg(target_arch = "wasm32")]
+    fn step_draw_refiner(&mut self, ctx: &egui::Context) {
+        const SWAPS_PER_FRAME: usize = 20_000;
+
+        if self.draw_dirty {
+            self.draw_dirty = false;
+            self.draw_idle_frames = 0;
+            self.draw_colors = self.colors.read().unwrap().clone();
+            self.draw_pixels = self.pixeldata.read().unwrap().clone();
+        }
+
+        // Nothing has moved for a while: stop burning frames until the next stroke.
+        if self.draw_idle_frames > 90 && !self.draw_dirty {
+            return;
+        }
+
+        let Some(mut refiner) = self.draw_refiner.take() else {
+            return;
+        };
+
+        if !self.draw_colors.is_empty() && !self.draw_pixels.is_empty() {
+            if let Some(assignments) = refiner.step(
+                SWAPS_PER_FRAME,
+                &self.draw_colors,
+                &self.draw_pixels,
+                self.frame_count,
+            ) {
+                self.sim.set_assignments(assignments, self.size.0);
+                ctx.request_repaint();
+                self.draw_idle_frames = 0;
+            } else {
+                self.draw_idle_frames = self.draw_idle_frames.saturating_add(1);
+            }
+        }
+
+        self.draw_refiner = Some(refiner);
     }
 
     fn handle_drawing(
@@ -1715,9 +1787,19 @@ impl JokowifyApp {
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 
         // The native build keeps a thread refining the drawing in the background.
-        // Browsers have no threads, so the web build paints instantly instead.
+        // Browsers have no threads: build an incremental refiner and step it per frame.
         #[cfg(target_arch = "wasm32")]
-        let _ = (&settings, &source);
+        {
+            let colors = self.colors.read().unwrap().clone();
+            self.draw_pixels = self.pixeldata.read().unwrap().clone();
+            self.draw_colors = colors.clone();
+            self.draw_refiner = calculate::drawing_process::DrawRefiner::new(
+                source.clone(),
+                settings.clone(),
+                &colors,
+            )
+            .ok();
+        }
 
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::spawn({

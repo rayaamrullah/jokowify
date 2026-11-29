@@ -273,6 +273,13 @@ impl App for JokowifyApp {
             }
         }
 
+        // Web drawing: spend a fixed slice of every frame refining the arrangement so the
+        // drawing keeps moving, the way the native thread does.
+        #[cfg(target_arch = "wasm32")]
+        if matches!(self.gui.mode, GuiMode::Draw) {
+            self.step_draw_refiner(ctx);
+        }
+
         let screen_width = ctx.available_rect().width();
         let is_landscape = screen_width > ctx.available_rect().height();
         let mobile_layout = screen_width < 750.0;
