@@ -1,72 +1,66 @@
 # jokowify
 
-revolutionary new technology that turns any image into Jokowi.
+turns any image into Jokowi. yes, really.
 
 ![example](example.gif)
 
-A fork of [obamify](https://github.com/Spu7Nix/obamify) by [Spu7Nix](https://github.com/Spu7Nix) — same engine, different face.
-All credit for the algorithm, rendering and UI goes to the original project.
+This is a fork of [obamify](https://github.com/Spu7Nix/obamify) by Spu7Nix. Same engine, different face. The algorithm, the renderer and most of the UI are his work, not mine.
 
-# How to use
+## How to use
 
-**Use the ui at the top of the window to control the animation, choose between saved transformations, and generate new ones.** You can change the source image and target image, and choose how they are cropped to a square (tip: if both the images are faces, try making the eyes overlap). You can also change these advanced settings:
+The toolbar at the top drives everything. Pick one of the saved transformations, or press "jokowify new image" and drop in your own photo. Both the source and the target can be cropped to a square, and here is the tip that actually matters: if both images are faces, line the eyes up.
 
-| Setting | Description |
-| --- | --- |
-| resolution | How many cells the images will be divided into. Higher resolution will capture more high frequency details. |
-| proximity importance | How much the algorithm changes the original image to make it look like the target image. Increase this if you want a more subtle transformation. |
-| algorithm | The algorithm used to calculate the assignment of each pixel. Optimal will find the mathematically optimal solution, but is extremely slow for high resolutions. |
+Three extra knobs, if you want them:
 
-# Building from source
+| setting | what it does |
+|---|---|
+| resolution | how many cells the image gets cut into. More cells, more detail. |
+| proximity importance | how far the algorithm may move things. Raise it if you want a gentler morph. |
+| algorithm | "optimal" finds the best answer and takes forever. "fast" is the genetic search. |
 
-1. Install [Rust](https://www.rust-lang.org/tools/install)
-2. Run `cargo run --release` in the project folder
-
-### Running the web version locally
+## Build it yourself
 
 1. Install [Rust](https://www.rust-lang.org/tools/install)
-2. Install the required target with `rustup target add wasm32-unknown-unknown`
-3. Install Trunk with `cargo install --locked trunk`
-4. Run `trunk serve --release --open`
+2. `cargo run --release`
 
-### Swapping in another face
+Web version:
 
-1. Replace `src/app/calculate/target256.png` with a 256×256 square crop of the new face.
-2. Replace `src/app/calculate/weights256.png` (per-cell importance map; all white = uniform).
-3. Regenerate the bundled presets: `cargo run --release --bin gen_presets --features gen`.
+1. `rustup target add wasm32-unknown-unknown`
+2. `cargo install --locked trunk`
+3. `trunk serve --release --open`
 
-`gen_presets` recomputes `presets/*/assignments.json` against the new target and rewrites the
-`presets/*/target.png` and `presets/*/output.png` previews.
+## Use another face
 
-# Deploying the web build
+1. Drop a 256×256 square crop into `src/app/calculate/target256.png`
+2. Replace `src/app/calculate/weights256.png` with a matching weight map. All white means every cell counts the same.
+3. Run `cargo run --release --bin gen_presets --features gen`
+
+That last command recomputes the assignments in `presets/` for the new target and refreshes the preview images.
+
+## Deploy
 
 ```bash
 trunk build --release --public-url ./
 ```
 
-The `dist/` folder is fully relative-path based, so the same artifact works on
-Cloudflare Workers/Pages, any static host, or an Arweave/ar.io manifest.
+Everything in `dist/` uses relative paths, so the same folder works on Cloudflare, any static host, or an Arweave manifest.
 
-Workers (assets-only, temporary dev):
+Quick dev deploy on Cloudflare Workers:
 
 ```bash
-wrangler deploy      # uses wrangler.jsonc -> jokowify-dev.<account>.workers.dev
+wrangler deploy
 ```
 
-# Mobile & drawing
+## Phones and drawing
 
-The toolbar switches to a touch layout below 620 px: the main action gets its own row,
-buttons grow to ~42 px, and the canvas takes the remaining height. Nothing extra is shipped —
-the responsive rules compile into the same wasm.
+Below 620 px the toolbar switches to a touch layout. The main button gets its own row, buttons get bigger, and the canvas takes what is left. None of that adds weight to the wasm.
 
-Drawing mode (the pencil) now runs in browsers too. The native build still refines the drawing
-on a background thread; browsers have no threads, so the web build paints directly into the
-cell colours as you drag. A pointer release ends the stroke.
+The pencil opens drawing mode. On desktop a background thread keeps rearranging what you draw. Browsers have no threads, so the web build does the same work a slice at a time, then stops after a moment. Draw, watch it settle, draw again.
 
-# How it works
+## How it works
 
 magic
 
-# License
+## License
 
-MIT — see [LICENSE](LICENSE). Original work © Spu7Nix.
+MIT. See [LICENSE](LICENSE). Original work by Spu7Nix.
