@@ -455,6 +455,7 @@ impl App for JokowifyApp {
 
                             #[cfg(target_arch = "wasm32")]
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
                                 self.ui_color_palette(ui);
                             });
 
@@ -1707,8 +1708,8 @@ impl JokowifyApp {
                 ((hex >> 8) & 0xFF) as u8,
                 (hex & 0xFF) as u8,
             );
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(34.0, 34.0), egui::Sense::click());
-            ui.painter().circle_filled(rect.center(), 14.0, color);
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+            ui.painter().circle_filled(rect.center(), 12.5, color);
             let c = self.gui.drawing_color;
             let selected = (c[0] * 255.0).round() as u32 == ((hex >> 16) & 0xFF)
                 && (c[1] * 255.0).round() as u32 == ((hex >> 8) & 0xFF)
@@ -1716,7 +1717,7 @@ impl JokowifyApp {
             if selected {
                 ui.painter().circle_stroke(
                     rect.center(),
-                    16.0,
+                    14.5,
                     egui::Stroke::new(2.0, egui::Color32::WHITE),
                 );
             }
