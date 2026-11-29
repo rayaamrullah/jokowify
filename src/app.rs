@@ -1754,17 +1754,31 @@ impl JokowifyApp {
 
         #[cfg(target_arch = "wasm32")]
         {
-            use wasm_bindgen_futures::spawn_local;
-            spawn_local(async move {
-                if let Some(handle) = rfd::AsyncFileDialog::new()
-                    .set_title("save image")
-                    .set_file_name(&name)
-                    .save_file()
-                    .await
-                {
-                    handle.write(&buf).await.ok();
+            // A save dialog would need a user gesture, and we are several frames past the
+            // click by now, so the browser blocks it. A blob download needs no gesture.
+            use wasm_bindgen::JsCast;
+
+            let bytes = web_sys::js_sys::Uint8Array::from(buf.as_slice());
+            let parts = web_sys::js_sys::Array::new();
+            parts.push(&bytes);
+            let options = web_sys::BlobPropertyBag::new();
+            options.set_type("image/png");
+
+            if let Ok(blob) = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)
+            {
+                if let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) {
+                    if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+                        if let Ok(el) = doc.create_element("a") {
+                            if let Ok(anchor) = el.dyn_into::<web_sys::HtmlAnchorElement>() {
+                                anchor.set_href(&url);
+                                anchor.set_download(&name);
+                                anchor.click();
+                            }
+                        }
+                    }
+                    web_sys::Url::revoke_object_url(&url).ok();
                 }
-            });
+            }
         }
 
         #[cfg(not(target_arch = "wasm32"))]

@@ -606,6 +606,9 @@ impl App for JokowifyApp {
                                 if ui.button("reset").clicked() {
                                     self.init_canvas(device, &rs.queue);
                                 }
+                                if ui.button("undo").on_hover_text("undo last stroke").clicked() {
+                                    self.undo_stroke(device, &rs.queue);
+                                }
                                 if ui
                                     .add(egui::Button::new(egui::RichText::new("🏠")))
                                     .on_hover_text("transform mode")
@@ -614,17 +617,11 @@ impl App for JokowifyApp {
                                     self.gui.mode = GuiMode::Transform;
                                     self.change_sim(device, &rs.queue, self.gui.presets[0].clone(), 0);
                                 }
-                                let undo = ui
-                                    .add(egui::Button::new(egui::RichText::new("undo").size(11.5)))
-                                    .on_hover_text("undo last stroke");
-                                if undo.clicked() {
-                                    self.undo_stroke(device, &rs.queue);
-                                }
                             });
 
                             #[cfg(target_arch = "wasm32")]
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.spacing_mut().item_spacing.x = 5.0;
                                 self.ui_color_palette(ui);
                             });
 
@@ -669,14 +666,6 @@ impl App for JokowifyApp {
                                         self.sim.prepare_play(&mut self.seeds, self.reverse);
                                     }
                                     self.ui_draw_button(ui, device, &rs.queue);
-                                    let png = egui::Button::new(egui::RichText::new("png").size(11.5));
-                                    if ui
-                                        .add_sized([46.0, 34.0], png)
-                                        .on_hover_text("save image")
-                                        .clicked()
-                                    {
-                                        self.start_png_capture(device, &rs.queue);
-                                    }
                                 });
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().button_padding = egui::vec2(7.0, 6.0);
@@ -691,8 +680,8 @@ impl App for JokowifyApp {
                                     };
                                     let mut picked: Option<usize> = None;
                                     ui.scope(|ui| {
-                                        ui.set_max_width(96.0);
-                                        ui.menu_button(egui::RichText::new(label).size(11.5), |ui| {
+                                        ui.set_max_width(56.0);
+                                        ui.menu_button(egui::RichText::new(label).size(10.5), |ui| {
                                             for (i, p) in
                                                 self.gui.presets.clone().iter().enumerate()
                                             {
@@ -716,10 +705,16 @@ impl App for JokowifyApp {
                                         self.gui.animate = true;
                                     }
 
-                                    let rev = egui::Button::new(egui::RichText::new("reverse").size(11.5))
-                                        .fill(if self.reverse { ACCENT.gamma_multiply(0.25) } else { SURFACE_HI });
+                                    let rev = egui::Button::new(
+                                        egui::RichText::new("reverse").size(10.0),
+                                    )
+                                    .fill(if self.reverse {
+                                        ACCENT.gamma_multiply(0.25)
+                                    } else {
+                                        SURFACE_HI
+                                    });
                                     if ui
-                                        .add(rev)
+                                        .add_sized([48.0, 32.0], rev)
                                         .on_hover_text("reverse gif")
                                         .clicked()
                                     {
@@ -727,13 +722,25 @@ impl App for JokowifyApp {
                                         self.gui.animate = true;
                                         self.reset_sim(device, &rs.queue);
                                     }
-                                    let gif = egui::Button::new(egui::RichText::new("gif").size(11.5));
                                     if ui
-                                        .add(gif)
+                                        .add_sized(
+                                            [28.0, 32.0],
+                                            egui::Button::new(egui::RichText::new("gif").size(10.0)),
+                                        )
                                         .on_hover_text("save gif")
                                         .clicked()
                                     {
                                         self.start_gif_recording(device, &rs.queue);
+                                    }
+                                    if ui
+                                        .add_sized(
+                                            [28.0, 32.0],
+                                            egui::Button::new(egui::RichText::new("png").size(10.0)),
+                                        )
+                                        .on_hover_text("save image")
+                                        .clicked()
+                                    {
+                                        self.start_png_capture(device, &rs.queue);
                                     }
                                 });
                             } else {
