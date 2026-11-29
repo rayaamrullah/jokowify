@@ -854,6 +854,25 @@ impl App for JokowifyApp {
                                 // Interact with the image widget itself: it owns the exact rect
                                 // and, unlike raw pointer state, it works for touch drags.
                                 self.handle_drawing(ctx, device, &rs.queue, &image);
+
+                                // Brush preview: on touch there is no cursor, and it makes
+                                // an offset between finger and canvas immediately visible.
+                                if let Some(pos) = ui.ctx().pointer_latest_pos() {
+                                    let outer = image.rect;
+                                    let side = outer.width().min(outer.height());
+                                    let square = egui::Rect::from_center_size(
+                                        outer.center(),
+                                        egui::vec2(side, side),
+                                    );
+                                    if square.contains(pos) {
+                                        let brush = 30.0 / self.size.0 as f32 * square.width();
+                                        ui.painter().circle_stroke(
+                                            pos,
+                                            brush,
+                                            egui::Stroke::new(1.5, egui::Color32::from_gray(110)),
+                                        );
+                                    }
+                                }
                             }
                         } else {
                             ui.colored_label(Color32::LIGHT_RED, "Texture not ready");

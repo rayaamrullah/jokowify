@@ -1747,7 +1747,11 @@ impl JokowifyApp {
         // `interact_pointer_pos` is Some only while this widget is being pressed or
         // dragged, and egui feeds touch drags through the same path.
         if let Some(pos) = response.interact_pointer_pos() {
-            let rect = response.rect;
+            // The widget can be allocated a taller rect than the square image it paints.
+            // Map into the painted square, centred on the widget, not into the whole rect.
+            let outer = response.rect;
+            let side = outer.width().min(outer.height());
+            let rect = egui::Rect::from_center_size(outer.center(), egui::vec2(side, side));
             if rect.contains(pos) {
                 let uv = (pos - rect.min) / rect.size();
                 let img_x = uv.x * self.size.0 as f32;
