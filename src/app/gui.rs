@@ -177,6 +177,8 @@ fn install_theme(ctx: &egui::Context) {
     v.widgets.active.weak_bg_fill = ACCENT;
     v.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(20, 16, 8));
     v.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    v.widgets.active.expansion = 0.0;
+    v.widgets.hovered.expansion = 0.0;
     v.widgets.open.bg_stroke = egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.6));
     v.selection.bg_fill = ACCENT.gamma_multiply(0.35);
     v.selection.stroke = egui::Stroke::new(1.0, ACCENT);
@@ -579,13 +581,19 @@ impl App for JokowifyApp {
             );
         });
         if self.gui.configuring_generation.is_some() {
+            let dialog_w = (screen_width * 0.92).min(420.0);
             Window::new("jokowification settings")
-                .max_width(screen_width.min(400.0) * 0.8)
-                //.max_height(500.0)
+                .default_width(dialog_w)
+                .max_width(dialog_w)
                 .resizable(false)
                 .collapsible(false)
                 .movable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .frame(
+                    egui::Frame::window(&ctx.style())
+                        .inner_margin(egui::Margin::same(14))
+                        .fill(SURFACE),
+                )
                 .show(ctx, |ui| {
                     //ctx.set_zoom_factor((screen_width / 400.0).max(1.0) * baseline_zoom);
                     // ui.set_width((screen_width * 0.9).min(400.0));
