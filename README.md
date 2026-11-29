@@ -71,6 +71,8 @@ The pencil opens drawing mode. On desktop a background thread keeps rearranging 
 
 Six colours, the last one white, which is how you erase: it paints over whatever is there. "undo" throws away your last stroke.
 
+Opening the page with `?draw` at the end of the URL jumps straight into drawing mode.
+
 ## How it works
 
 magic
