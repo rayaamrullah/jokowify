@@ -237,11 +237,13 @@ impl App for JokowifyApp {
             {
                 // Re-run on rotation/resize: the ratio changes with the viewport.
                 let changed = LAST_W.swap(css_w, Ordering::Relaxed) != css_w;
-                if frames == 5 || changed {
+                if frames >= 3 && (frames == 5 || changed) && css_w > 100 {
                     let logical = ctx.screen_rect().width() as f64 * ctx.zoom_factor() as f64;
-                    if logical > 1.0 {
-                        let k = css_w as f64 / logical;
-                        if (k - 1.0).abs() > 0.05 {
+                    if logical > 100.0 {
+                        // Clamp hard: a bogus ratio (0, NaN, huge) makes the whole UI
+                        // disappear, which reads as a black screen.
+                        let k = (css_w as f64 / logical).clamp(0.5, 4.0);
+                        if k.is_finite() && (k - 1.0).abs() > 0.15 {
                             ctx.set_zoom_factor(k as f32);
                         }
                     }
@@ -385,11 +387,13 @@ impl App for JokowifyApp {
             {
                 // Re-run on rotation/resize: the ratio changes with the viewport.
                 let changed = LAST_W.swap(css_w, Ordering::Relaxed) != css_w;
-                if frames == 5 || changed {
+                if frames >= 3 && (frames == 5 || changed) && css_w > 100 {
                     let logical = ctx.screen_rect().width() as f64 * ctx.zoom_factor() as f64;
-                    if logical > 1.0 {
-                        let k = css_w as f64 / logical;
-                        if (k - 1.0).abs() > 0.05 {
+                    if logical > 100.0 {
+                        // Clamp hard: a bogus ratio (0, NaN, huge) makes the whole UI
+                        // disappear, which reads as a black screen.
+                        let k = (css_w as f64 / logical).clamp(0.5, 4.0);
+                        if k.is_finite() && (k - 1.0).abs() > 0.15 {
                             ctx.set_zoom_factor(k as f32);
                         }
                     }
@@ -563,13 +567,12 @@ impl App for JokowifyApp {
 
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             ui.ctx().set_zoom_factor(baseline_zoom);
+            // Every branch below builds its own rows, so the panel is always top-down.
+            // A horizontal outer layout here put the title and the controls on one line
+            // and pushed the rest out of the panel.
             ui.allocate_ui_with_layout(
                 egui::vec2(ui.available_width(), 0.0),
-                if !mobile_layout {
-                    egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true)
-                } else {
-                    egui::Layout::top_down(egui::Align::Min)
-                },
+                egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     if !compact {
                         ui.horizontal(|ui| {

@@ -1767,7 +1767,18 @@ impl JokowifyApp {
             if let Ok(blob) = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)
             {
                 if let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) {
-                    if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+                    let Some(win) = web_sys::window() else { return };
+                    let ios = win
+                        .navigator()
+                        .user_agent()
+                        .map(|ua| ua.contains("iPhone") || ua.contains("iPad"))
+                        .unwrap_or(false);
+
+                    if ios {
+                        // iOS ignores programmatic downloads from a blob. Opening the
+                        // image lets the user long-press and save it to Photos.
+                        let _ = win.open_with_url_and_target(&url, "_blank");
+                    } else if let Some(doc) = win.document() {
                         if let Ok(el) = doc.create_element("a") {
                             if let Ok(anchor) = el.dyn_into::<web_sys::HtmlAnchorElement>() {
                                 anchor.set_href(&url);
@@ -1775,8 +1786,8 @@ impl JokowifyApp {
                                 anchor.click();
                             }
                         }
+                        web_sys::Url::revoke_object_url(&url).ok();
                     }
-                    web_sys::Url::revoke_object_url(&url).ok();
                 }
             }
         }
