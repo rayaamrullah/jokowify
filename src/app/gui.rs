@@ -175,7 +175,7 @@ fn install_theme(ctx: &egui::Context) {
     v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.5));
     v.widgets.active.bg_fill = ACCENT;
     v.widgets.active.weak_bg_fill = ACCENT;
-    v.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::BLACK);
+    v.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(20, 16, 8));
     v.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT);
     v.widgets.open.bg_stroke = egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.6));
     v.selection.bg_fill = ACCENT.gamma_multiply(0.35);
@@ -213,16 +213,21 @@ impl App for JokowifyApp {
         {
             use std::sync::atomic::{AtomicU8, Ordering};
             static FRAMES: AtomicU8 = AtomicU8::new(0);
+            static LAST_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
             let frames = FRAMES.fetch_add(1, Ordering::Relaxed);
-            if frames == 5 {
-                if let Some(win) = web_sys::window() {
-                    if let Some(css_w) = win.inner_width().ok().and_then(|v| v.as_f64()) {
-                        let logical = ctx.screen_rect().width() as f64;
-                        if logical > 1.0 {
-                            let k = css_w / logical;
-                            if (k - 1.0).abs() > 0.1 {
-                                ctx.set_zoom_factor(k as f32);
-                            }
+            if let Some(css_w) = web_sys::window()
+                .and_then(|w| w.inner_width().ok())
+                .and_then(|v| v.as_f64())
+                .map(|v| v as u32)
+            {
+                // Re-run on rotation/resize: the ratio changes with the viewport.
+                let changed = LAST_W.swap(css_w, Ordering::Relaxed) != css_w;
+                if frames == 5 || changed {
+                    let logical = ctx.screen_rect().width() as f64 * ctx.zoom_factor() as f64;
+                    if logical > 1.0 {
+                        let k = css_w as f64 / logical;
+                        if (k - 1.0).abs() > 0.05 {
+                            ctx.set_zoom_factor(k as f32);
                         }
                     }
                 }
@@ -489,30 +494,46 @@ impl App for JokowifyApp {
                                     self.ui_draw_button(ui, device, &rs.queue);
                                 });
                                 ui.horizontal(|ui| {
-                                    // Cycle button instead of a dropdown: one tap, fixed width,
-                                    // no popup that can land off-screen.
+                                    // Dropdown, but the popup is anchored to the button so it
+                                    // cannot land off-screen the way a wide combo could.
                                     let name = self.sim.name();
                                     let label = if name.chars().count() > 8 {
                                         let short: String = name.chars().take(7).collect();
-                                        format!("{} >", short)
+                                        format!("{}…", short)
                                     } else {
-                                        format!("{} >", name)
+                                        name
                                     };
-                                    if ui
-                                        .add_sized([60.0, 34.0], egui::Button::new(label))
-                                        .on_hover_text("next preset")
-                                        .clicked()
-                                    {
-                                        let next = (self.gui.current_preset + 1) % self.gui.presets.len();
-                                        let preset = self.gui.presets[next].clone();
-                                        self.change_sim(device, &rs.queue, preset, next);
-                                        self.gui.current_preset = next;
+                                    let mut picked: Option<usize> = None;
+                                    ui.scope(|ui| {
+                                        ui.set_max_width(84.0);
+                                        ui.menu_button(label, |ui| {
+                                            for (i, p) in
+                                                self.gui.presets.clone().iter().enumerate()
+                                            {
+                                                if ui
+                                                    .selectable_label(
+                                                        i == self.gui.current_preset,
+                                                        &p.inner.name,
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    picked = Some(i);
+                                                    ui.close();
+                                                }
+                                            }
+                                        });
+                                    });
+                                    if let Some(i) = picked {
+                                        let preset = self.gui.presets[i].clone();
+                                        self.change_sim(device, &rs.queue, preset, i);
+                                        self.gui.current_preset = i;
                                         self.gui.animate = true;
                                     }
-                                    let rev = egui::Button::new(if self.reverse { "rev" } else { "rev" })
+
+                                    let rev = egui::Button::new("reverse")
                                         .fill(if self.reverse { ACCENT.gamma_multiply(0.25) } else { SURFACE_HI });
                                     if ui
-                                        .add_sized([34.0, 34.0], rev)
+                                        .add_sized([56.0, 34.0], rev)
                                         .on_hover_text("reverse gif")
                                         .clicked()
                                     {
@@ -742,7 +763,15 @@ impl App for JokowifyApp {
                             ui.separator();
                             ui.horizontal_wrapped(|ui| {
                                 if ui
-                                    .add(egui::Button::new(egui::RichText::new("start!").strong()))
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new("start!")
+                                                .color(egui::Color32::from_rgb(24, 18, 8))
+                                                .strong(),
+                                        )
+                                        .fill(ACCENT)
+                                        .min_size(egui::vec2(96.0, 36.0)),
+                                    )
                                     .clicked()
                                 {
                                     if let Some((img, mut settings, _)) =
