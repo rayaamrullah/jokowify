@@ -536,6 +536,9 @@ impl App for JokowifyApp {
         // Web drawing: spend a fixed slice of every frame refining the arrangement so the
         // drawing keeps moving, the way the native thread does.
         self.poll_png_capture();
+        if self.pending_png {
+            ctx.request_repaint();
+        }
 
         #[cfg(target_arch = "wasm32")]
         if matches!(self.gui.mode, GuiMode::Draw) {
@@ -679,24 +682,19 @@ impl App for JokowifyApp {
                                         name
                                     };
                                     let mut picked: Option<usize> = None;
-                                    ui.scope(|ui| {
-                                        ui.set_max_width(56.0);
-                                        ui.menu_button(egui::RichText::new(label).size(10.5), |ui| {
-                                            for (i, p) in
-                                                self.gui.presets.clone().iter().enumerate()
+                                    ui.menu_button(egui::RichText::new(label).size(10.5), |ui| {
+                                        for (i, p) in self.gui.presets.clone().iter().enumerate() {
+                                            if ui
+                                                .selectable_label(
+                                                    i == self.gui.current_preset,
+                                                    &p.inner.name,
+                                                )
+                                                .clicked()
                                             {
-                                                if ui
-                                                    .selectable_label(
-                                                        i == self.gui.current_preset,
-                                                        &p.inner.name,
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    picked = Some(i);
-                                                    ui.close();
-                                                }
+                                                picked = Some(i);
+                                                ui.close();
                                             }
-                                        });
+                                        }
                                     });
                                     if let Some(i) = picked {
                                         let preset = self.gui.presets[i].clone();

@@ -168,7 +168,7 @@ pub struct JokowifyApp {
     frame_count: u32,
 
     /// A PNG capture was requested and is waiting for the GPU readback.
-    pending_png: bool,
+    pub(crate) pending_png: bool,
 
     /// Colour snapshots for undo in drawing mode (one per stroke).
     undo_stack: Vec<Vec<SeedColor>>,
