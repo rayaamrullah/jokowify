@@ -1555,10 +1555,11 @@ impl JokowifyApp {
             // Pulse the outline until the user has tried it once.
             let time = ui.input(|i| i.time);
             let pulse = ((time * 2.0).sin() * 0.5 + 0.5) as f32;
+            // Warm pulse in the accent family — the old blue made the button look focused.
             let glow_color = egui::Color32::from_rgb(
-                (30.0 + pulse * 100.0) as u8,
-                (120.0 + pulse * 135.0) as u8,
-                (200.0 + pulse * 55.0) as u8,
+                (255.0 - pulse * 24.0) as u8,
+                (206.0 - pulse * 24.0) as u8,
+                (150.0 - pulse * 30.0) as u8,
             );
             ui.add(primary("jokowify new image").stroke(egui::Stroke::new(2.0_f32, glow_color)))
         } else {
