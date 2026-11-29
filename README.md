@@ -6,11 +6,15 @@ a tribute for our president for his dedication to the nation
 
 ![example](example.gif)
 
+Try it at [jokowify.zone.id](https://jokowify.zone.id). The same build lives on Arweave, so it stays up even if that domain doesn't.
+
 This is a fork of [obamify](https://github.com/Spu7Nix/obamify) by Spu7Nix. Same engine, different face. The algorithm, the renderer and most of the UI are his work, not mine.
 
 ## How to use
 
 The toolbar at the top (and bottom in phone) drives everything. Pick one of the saved transformations, or press "jokowify new image" and drop in your own photo. Both the source and the target can be cropped to a square, and here is the tip that actually matters: if both images are faces, line the eyes up.
+
+"reverse" plays it the other way, Jokowi back into your photo. "save gif" records whichever direction is on.
 
 Three extra knobs, if you want them:
 
@@ -28,8 +32,10 @@ Three extra knobs, if you want them:
 Web version:
 
 1. `rustup target add wasm32-unknown-unknown`
-2. `cargo install --locked trunk`
+2. Get [trunk](https://trunkrs.dev). The project pins Rust 1.85 and current trunk needs a newer compiler to build, so grab a binary from its [releases](https://github.com/trunk-rs/trunk/releases) or run `cargo +stable install --locked trunk`.
 3. `trunk serve --release --open`
+
+Tests: `cargo test --release`. They run both algorithms end to end and check that the morph actually lands on the target.
 
 ## Use another face
 
@@ -41,25 +47,33 @@ That last command recomputes the assignments in `presets/` for the new target. T
 
 ## Deploy
 
+Everything in `dist/` uses relative paths, so the folder works on any static host and as an Arweave manifest.
+
+There are two places it goes.
+
+**Dev, on Cloudflare Workers.** For trying things before they become permanent.
+
 ```bash
 trunk build --release --public-url ./
-```
-
-Everything in `dist/` uses relative paths, so the same folder works on Cloudflare, any static host, or an Arweave manifest.
-
-Quick dev deploy on Cloudflare Workers:
-
-```bash
 wrangler deploy
 ```
 
-Ready for Arweave / ar.io:
+**For real, on Arweave.** Uploads there can't be changed or deleted, so test on dev first, on a phone too.
 
 ```bash
 ./scripts/package.sh
+npx @ardrive/turbo-sdk upload-folder --folder-path dist --index-file index.html --wallet-file <wallet.json>
 ```
 
-That builds, zips `dist/` into `jokowify-web.zip`, and reminds you to upload it as a folder manifest. Point an ArNS name at the manifest id once it lands.
+`package.sh` builds and strips the empty files trunk leaves behind. The upload prints a manifest id. Point the ArNS name `jokowify` at it and the app shows up at `jokowify.ar.io`. Shipping a new version is the same two steps plus moving the name. Old uploads stay reachable by their own id.
+
+**The domain.** ar.io gateways only answer for their own hostnames, so `jokowify.zone.id` goes through a small Worker in `domain/` that forwards every request to `jokowify.ar.io`, falling back to other gateways. It keeps no copy of the site. To set it up:
+
+1. Add `jokowify.zone.id` as a site in Cloudflare (free plan is fine, zone.id is on the public suffix list).
+2. In the zone.id panel, set the two NS records Cloudflare gives you.
+3. Once Cloudflare says the zone is active, run `wrangler deploy` inside `domain/`. It attaches the domain and makes the DNS record itself.
+
+To pin one exact upload instead of following the ArNS name, set `MANIFEST_ID` in `domain/wrangler.jsonc`.
 
 ## Drawing
 

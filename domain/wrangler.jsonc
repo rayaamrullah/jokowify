@@ -1,0 +1,17 @@
+{
+  // Forwards jokowify.zone.id to the Arweave copy of the app. See worker.js.
+  // Deploy from this folder: npx wrangler deploy
+  // Needs jokowify.zone.id added as a zone in the same Cloudflare account first.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "jokowify-domain",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "vars": {
+    "ARNS_NAME": "jokowify",
+    "MANIFEST_ID": ""
+  },
+  "routes": [
+    { "pattern": "jokowify.zone.id", "custom_domain": true }
+  ],
+  "observability": { "enabled": true }
+}

@@ -17,3 +17,6 @@ target_wasm
 
 # local scratch
 work/
+
+# wrangler local state and caches
+.wrangler/

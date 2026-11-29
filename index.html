@@ -37,7 +37,6 @@
 
     <link data-trunk rel="icon" href="assets/favicon.ico" data-integrity="none">
 
-    <link data-trunk rel="copy-file" href="assets/sw.js" data-integrity="none" />
     <link data-trunk rel="copy-file" href="assets/manifest.json" />
     <link data-trunk rel="copy-file" href="assets/android-chrome-192x192.png" data-target-path="assets"
         data-integrity="none" />
@@ -195,14 +194,14 @@
         <div class="loading-bar" aria-hidden="true"></div>
     </div>
 
-    <!--Register Service Worker. this will cache the wasm / js scripts for offline use (for PWA functionality). -->
-    <!-- Force refresh (Ctrl + F5) to load the latest files instead of cached files  -->
     <script>
-        // We disable caching during development so that we always view the latest version.
-        if ('serviceWorker' in navigator && window.location.hash !== "#dev") {
-            window.addEventListener('load', function () {
-                navigator.serviceWorker.register('sw.js');
-            });
+        // No service worker. Files on Arweave never change and the hashed names
+        // already cache well. Older builds registered one that only passed
+        // requests through; remove it so it cannot stick around.
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations()
+                .then(function (regs) { regs.forEach(function (r) { r.unregister(); }); })
+                .catch(function () { });
         }
 
         function addShareButton() {
