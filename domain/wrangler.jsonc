@@ -8,7 +8,8 @@
   "compatibility_date": "2026-11-01",
   "vars": {
     "ARNS_NAME": "jokowify",
-    "MANIFEST_ID": ""
+    // First release, uploaded 2026-11-30 via console.ar.io.
+    "MANIFEST_ID": "ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY"
   },
   "routes": [
     { "pattern": "jokowify.zone.id", "custom_domain": true }

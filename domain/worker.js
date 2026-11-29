@@ -9,8 +9,10 @@
 // Set ARNS_NAME to serve whatever the ArNS name points at (updates follow the
 // name), or MANIFEST_ID to pin one exact upload. MANIFEST_ID wins if both are set.
 
-// Tried in order. If one gateway is down or slow, the next one answers.
-const GATEWAYS = ["ar.io", "permagate.io", "arweave.net"];
+// Tried in order. If one gateway is down, slow, or has not indexed a fresh
+// upload yet, the next one answers. turbo-gateway.com comes first because
+// uploads made through Turbo (console.ar.io) show up there immediately.
+const GATEWAYS = ["turbo-gateway.com", "ar.io", "permagate.io", "arweave.net"];
 
 export default {
   async fetch(request, env) {
@@ -29,6 +31,7 @@ export default {
     }
 
     const rest = url.pathname + url.search;
+    let notFound = null;
     for (const gateway of GATEWAYS) {
       const target = manifest
         ? `https://${gateway}/${manifest}${rest}`
@@ -48,11 +51,19 @@ export default {
         const headers = new Headers(res.headers);
         headers.delete("set-cookie");
         headers.set("x-served-by-gateway", gateway);
-        return new Response(res.body, { status: res.status, headers });
+        const out = new Response(res.body, { status: res.status, headers });
+        // A 404 may only mean this gateway has not seen the upload yet. Keep
+        // looking, and hand back the 404 only if nobody has the file.
+        if (res.status === 404) {
+          notFound = out;
+          continue;
+        }
+        return out;
       } catch {
         // Timeout or network error: next gateway.
       }
     }
+    if (notFound) return notFound;
     return new Response("no Arweave gateway answered. try https://" + (name || "arweave.net") + ".ar.io", {
       status: 502,
       headers: { "content-type": "text/plain; charset=utf-8" },
