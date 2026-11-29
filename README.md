@@ -12,8 +12,6 @@ This is a fork of [obamify](https://github.com/Spu7Nix/obamify) by Spu7Nix. Same
 
 The toolbar at the top drives everything. Pick one of the saved transformations, or press "jokowify new image" and drop in your own photo. Both the source and the target can be cropped to a square, and here is the tip that actually matters: if both images are faces, line the eyes up.
 
-Want a still instead of an animation? "save image" grabs the current frame as a PNG. On a phone the button says "png".
-
 Three extra knobs, if you want them:
 
 | setting | what it does |

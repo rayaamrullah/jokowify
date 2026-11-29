@@ -539,10 +539,6 @@ impl App for JokowifyApp {
 
         // Web drawing: spend a fixed slice of every frame refining the arrangement so the
         // drawing keeps moving, the way the native thread does.
-        self.poll_png_capture();
-        if self.pending_png {
-            ctx.request_repaint();
-        }
 
         #[cfg(target_arch = "wasm32")]
         if matches!(self.gui.mode, GuiMode::Draw) {
@@ -565,15 +561,24 @@ impl App for JokowifyApp {
 
         let baseline_zoom = if is_landscape && !compact { 1.4_f32 } else { 1.0_f32 };
 
-        egui::TopBottomPanel::top("top").show(ctx, |ui| {
+        egui::TopBottomPanel::top("top")
+            .frame(
+                egui::Frame::default()
+                    .inner_margin(egui::Margin {
+                        left: 8,
+                        right: 8,
+                        top: 8,
+                        bottom: 10,
+                    })
+                    .fill(ctx.style().visuals.panel_fill),
+            )
+            .show(ctx, |ui| {
             ui.ctx().set_zoom_factor(baseline_zoom);
             // Every branch below builds its own rows, so the panel is always top-down.
             // A horizontal outer layout here put the title and the controls on one line
             // and pushed the rest out of the panel.
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), 0.0),
-                egui::Layout::top_down(egui::Align::Min),
-                |ui| {
+            ui.scope(|ui| {
+                ui.set_width(ui.available_width());
                     if !compact {
                         ui.horizontal(|ui| {
                             ui.label(
@@ -733,16 +738,6 @@ impl App for JokowifyApp {
                                     {
                                         self.start_gif_recording(device, &rs.queue);
                                     }
-                                    if ui
-                                        .add_sized(
-                                            [28.0, 32.0],
-                                            egui::Button::new(egui::RichText::new("png").size(10.0)),
-                                        )
-                                        .on_hover_text("save image")
-                                        .clicked()
-                                    {
-                                        self.start_png_capture(device, &rs.queue);
-                                    }
                                 });
                             } else {
                                 ui.horizontal_wrapped(|ui| {
@@ -764,18 +759,11 @@ impl App for JokowifyApp {
                                     self.ui_preset_combo(ui, device, &rs.queue, compact);
                                     ui.separator();
                                     self.ui_draw_button(ui, device, &rs.queue);
-                                    if ui
-                                        .button("save image")
-                                        .on_hover_text("save the current frame as PNG")
-                                        .clicked()
-                                    {
-                                        self.start_png_capture(device, &rs.queue);
-                                    }
                                 });
                             }
                         }
                     }
-                },
+                }
             );
         });
         if self.gui.configuring_generation.is_some() {

@@ -167,8 +167,6 @@ pub struct JokowifyApp {
 
     frame_count: u32,
 
-    /// A PNG capture was requested and is waiting for the GPU readback.
-    pub(crate) pending_png: bool,
 
     /// Colour snapshots for undo in drawing mode (one per stroke).
     undo_stack: Vec<Vec<SeedColor>>,
@@ -809,7 +807,6 @@ impl JokowifyApp {
             stroke_count: 0,
             gui: gui::GuiState::default(presets, random_preset, has_jokowified_once),
             frame_count: 0,
-            pending_png: false,
             undo_stack: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             draw_refiner: None,
@@ -1719,90 +1716,6 @@ impl JokowifyApp {
             contents: bytemuck::cast_slice(&*colors),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
-    }
-
-    /// Ask the GPU for the current frame; `poll_png_capture` finishes the job.
-    pub fn start_png_capture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        match self.get_color_image_data(device, queue) {
-            Ok(()) => self.pending_png = true,
-            Err(e) => log::error!("png capture failed: {e}"),
-        }
-    }
-
-    pub(crate) fn poll_png_capture(&mut self) {
-        if !self.pending_png {
-            return;
-        }
-        let Some(rgba) = self.gif_recorder.take_frame_rgba() else {
-            return;
-        };
-        self.pending_png = false;
-
-        let (w, h) = self.size;
-        let Some(img) = image::RgbaImage::from_raw(w, h, rgba) else {
-            return;
-        };
-        let mut buf: Vec<u8> = Vec::new();
-        if image::DynamicImage::ImageRgba8(img)
-            .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
-            .is_err()
-        {
-            return;
-        }
-
-        let name = format!("jokowify_{}.png", self.sim.name());
-
-        #[cfg(target_arch = "wasm32")]
-        {
-            // A save dialog would need a user gesture, and we are several frames past the
-            // click by now, so the browser blocks it. A blob download needs no gesture.
-            use wasm_bindgen::JsCast;
-
-            let bytes = web_sys::js_sys::Uint8Array::from(buf.as_slice());
-            let parts = web_sys::js_sys::Array::new();
-            parts.push(&bytes);
-            let options = web_sys::BlobPropertyBag::new();
-            options.set_type("image/png");
-
-            if let Ok(blob) = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)
-            {
-                if let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) {
-                    let Some(win) = web_sys::window() else { return };
-                    let ios = win
-                        .navigator()
-                        .user_agent()
-                        .map(|ua| ua.contains("iPhone") || ua.contains("iPad"))
-                        .unwrap_or(false);
-
-                    if ios {
-                        // iOS ignores programmatic downloads from a blob. Opening the
-                        // image lets the user long-press and save it to Photos.
-                        let _ = win.open_with_url_and_target(&url, "_blank");
-                    } else if let Some(doc) = win.document() {
-                        if let Ok(el) = doc.create_element("a") {
-                            if let Ok(anchor) = el.dyn_into::<web_sys::HtmlAnchorElement>() {
-                                anchor.set_href(&url);
-                                anchor.set_download(&name);
-                                anchor.click();
-                            }
-                        }
-                        web_sys::Url::revoke_object_url(&url).ok();
-                    }
-                }
-            }
-        }
-
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if let Some(path) = rfd::FileDialog::new()
-                .set_title("save image")
-                .add_filter("png", &["png"])
-                .set_file_name(&name)
-                .save_file()
-            {
-                let _ = std::fs::write(path, &buf);
-            }
-        }
     }
 
     /// Web: advance the drawing refiner by a small budget for this frame.
