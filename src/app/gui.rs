@@ -206,11 +206,27 @@ impl App for JokowifyApp {
             return;
         };
 
-        // eframe can end up reporting the device pixel ratio while the canvas is
-        // allocated in CSS pixels, which doubles every widget. Pin 1 point = 1 CSS px.
+        // On the web, egui's logical screen can disagree with the CSS viewport by the
+        // device pixel ratio: the UI then renders at half size in the top-left corner.
+        // Measure the real viewport once and compensate with a zoom factor.
         #[cfg(target_arch = "wasm32")]
-        if (ctx.pixels_per_point() - 1.0).abs() > 0.01 {
-            ctx.set_pixels_per_point(1.0);
+        {
+            use std::sync::atomic::{AtomicU8, Ordering};
+            static FRAMES: AtomicU8 = AtomicU8::new(0);
+            let frames = FRAMES.fetch_add(1, Ordering::Relaxed);
+            if frames == 5 {
+                if let Some(win) = web_sys::window() {
+                    if let Some(css_w) = win.inner_width().ok().and_then(|v| v.as_f64()) {
+                        let logical = ctx.screen_rect().width() as f64;
+                        if logical > 1.0 {
+                            let k = css_w / logical;
+                            if (k - 1.0).abs() > 0.1 {
+                                ctx.set_zoom_factor(k as f32);
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         install_theme(ctx);
@@ -476,14 +492,14 @@ impl App for JokowifyApp {
                                     // Cycle button instead of a dropdown: one tap, fixed width,
                                     // no popup that can land off-screen.
                                     let name = self.sim.name();
-                                    let label = if name.chars().count() > 12 {
-                                        let short: String = name.chars().take(11).collect();
+                                    let label = if name.chars().count() > 8 {
+                                        let short: String = name.chars().take(7).collect();
                                         format!("{} >", short)
                                     } else {
                                         format!("{} >", name)
                                     };
                                     if ui
-                                        .add_sized([78.0, 38.0], egui::Button::new(label))
+                                        .add_sized([60.0, 34.0], egui::Button::new(label))
                                         .on_hover_text("next preset")
                                         .clicked()
                                     {
@@ -496,7 +512,7 @@ impl App for JokowifyApp {
                                     let rev = egui::Button::new(if self.reverse { "rev" } else { "rev" })
                                         .fill(if self.reverse { ACCENT.gamma_multiply(0.25) } else { SURFACE_HI });
                                     if ui
-                                        .add_sized([40.0, 38.0], rev)
+                                        .add_sized([34.0, 34.0], rev)
                                         .on_hover_text("reverse gif")
                                         .clicked()
                                     {
@@ -506,7 +522,7 @@ impl App for JokowifyApp {
                                     }
                                     let gif = egui::Button::new("gif");
                                     if ui
-                                        .add_sized([40.0, 38.0], gif)
+                                        .add_sized([34.0, 34.0], gif)
                                         .on_hover_text("save gif")
                                         .clicked()
                                     {
