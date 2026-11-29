@@ -12,6 +12,8 @@ This is a fork of [obamify](https://github.com/Spu7Nix/obamify) by Spu7Nix. Same
 
 The toolbar at the top drives everything. Pick one of the saved transformations, or press "jokowify new image" and drop in your own photo. Both the source and the target can be cropped to a square, and here is the tip that actually matters: if both images are faces, line the eyes up.
 
+Want a still instead of an animation? "save image" grabs the current frame as a PNG. On a phone the button says "png".
+
 Three extra knobs, if you want them:
 
 | setting | what it does |
@@ -53,11 +55,21 @@ Quick dev deploy on Cloudflare Workers:
 wrangler deploy
 ```
 
+Ready for Arweave / ar.io:
+
+```bash
+./scripts/package.sh
+```
+
+That builds, zips `dist/` into `jokowify-web.zip`, and reminds you to upload it as a folder manifest. Point an ArNS name at the manifest id once it lands.
+
 ## Phones and drawing
 
 Below 620 px the toolbar switches to a touch layout. The main button gets its own row, buttons get bigger, and the canvas takes what is left. None of that adds weight to the wasm.
 
-The pencil opens drawing mode. On desktop a background thread keeps rearranging what you draw. Browsers have no threads, so the web build does the same work a slice at a time, then stops after a moment. Draw, watch it settle, draw again.
+The pencil opens drawing mode. On desktop a background thread keeps rearranging what you draw. Browsers have no threads, so the web build does the same work a slice at a time, then stops after a moment.
+
+Six colours, the last one white, which is how you erase: it paints over whatever is there. "undo" throws away your last stroke.
 
 ## How it works
 

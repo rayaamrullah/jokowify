@@ -85,7 +85,9 @@ pub struct JokowifyApp {
     size: (u32, u32),
     seed_count: u32,
 
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     progress_tx: mpsc::SyncSender<ProgressMsg>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     progress_rx: mpsc::Receiver<ProgressMsg>,
 
     #[cfg(target_arch = "wasm32")]
@@ -164,6 +166,12 @@ pub struct JokowifyApp {
     stroke_count: u32,
 
     frame_count: u32,
+
+    /// A PNG capture was requested and is waiting for the GPU readback.
+    pending_png: bool,
+
+    /// Colour snapshots for undo in drawing mode (one per stroke).
+    undo_stack: Vec<Vec<SeedColor>>,
 
     gui: gui::GuiState,
     current_drawing_id: Arc<AtomicU32>,
@@ -801,6 +809,8 @@ impl JokowifyApp {
             stroke_count: 0,
             gui: gui::GuiState::default(presets, random_preset, has_jokowified_once),
             frame_count: 0,
+            pending_png: false,
+            undo_stack: Vec::new(),
             #[cfg(target_arch = "wasm32")]
             draw_refiner: None,
             #[cfg(target_arch = "wasm32")]
@@ -1648,6 +1658,23 @@ impl JokowifyApp {
             }
         }
 
+        self.upload_colors(device, queue);
+    }
+
+    /// Restore the colours from before the last stroke.
+    pub fn undo_stroke(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if let Some(snapshot) = self.undo_stack.pop() {
+            *self.colors.write().unwrap() = snapshot;
+            self.upload_colors(device, queue);
+            #[cfg(target_arch = "wasm32")]
+            {
+                self.draw_dirty = true;
+            }
+        }
+    }
+
+    /// Push the CPU colour array to the lookup texture the shader reads.
+    fn upload_colors(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         // Update the color lookup texture with modified colors
         const TEX_WIDTH: u32 = 1024;
         let tex_height = self.seed_count.div_ceil(TEX_WIDTH);
@@ -1692,6 +1719,65 @@ impl JokowifyApp {
             contents: bytemuck::cast_slice(&*colors),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
+    }
+
+    /// Ask the GPU for the current frame; `poll_png_capture` finishes the job.
+    pub fn start_png_capture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        match self.get_color_image_data(device, queue) {
+            Ok(()) => self.pending_png = true,
+            Err(e) => log::error!("png capture failed: {e}"),
+        }
+    }
+
+    pub(crate) fn poll_png_capture(&mut self) {
+        if !self.pending_png {
+            return;
+        }
+        let Some(rgba) = self.gif_recorder.take_frame_rgba() else {
+            return;
+        };
+        self.pending_png = false;
+
+        let (w, h) = self.size;
+        let Some(img) = image::RgbaImage::from_raw(w, h, rgba) else {
+            return;
+        };
+        let mut buf: Vec<u8> = Vec::new();
+        if image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+            .is_err()
+        {
+            return;
+        }
+
+        let name = format!("jokowify_{}.png", self.sim.name());
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            use wasm_bindgen_futures::spawn_local;
+            spawn_local(async move {
+                if let Some(handle) = rfd::AsyncFileDialog::new()
+                    .set_title("save image")
+                    .set_file_name(&name)
+                    .save_file()
+                    .await
+                {
+                    handle.write(&buf).await.ok();
+                }
+            });
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if let Some(path) = rfd::FileDialog::new()
+                .set_title("save image")
+                .add_filter("png", &["png"])
+                .set_file_name(&name)
+                .save_file()
+            {
+                let _ = std::fs::write(path, &buf);
+            }
+        }
     }
 
     /// Web: advance the drawing refiner by a small budget for this frame.
@@ -1754,6 +1840,12 @@ impl JokowifyApp {
                     && img_x < self.size.0 as f32
                     && img_y < self.size.1 as f32
                 {
+                    if self.gui.last_mouse_pos.is_none() {
+                        self.undo_stack.push(self.colors.read().unwrap().clone());
+                        if self.undo_stack.len() > 15 {
+                            self.undo_stack.remove(0);
+                        }
+                    }
                     self.draw(self.gui.last_mouse_pos, (img_x, img_y), device, queue);
                     self.gui.last_mouse_pos = Some((img_x, img_y));
                     ctx.request_repaint();

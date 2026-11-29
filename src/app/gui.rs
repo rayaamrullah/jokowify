@@ -208,6 +208,167 @@ impl App for JokowifyApp {
             return;
         };
 
+        // Deep link: /?draw opens drawing mode straight away, handy on phones.
+        #[cfg(target_arch = "wasm32")]
+        if !matches!(self.gui.mode, GuiMode::Draw) && self.sim.name() != "canvas" {
+            let wants_draw = web_sys::window()
+                .and_then(|w| w.location().search().ok())
+                .map(|q| q.contains("draw"))
+                .unwrap_or(false);
+            if wants_draw {
+                self.gui.mode = GuiMode::Draw;
+                self.init_canvas(&rs.device, &rs.queue);
+            }
+        }
+
+        // On the web, egui's logical screen can disagree with the CSS viewport by the
+        // device pixel ratio: the UI then renders at half size in the top-left corner.
+        // Measure the real viewport once and compensate with a zoom factor.
+        #[cfg(target_arch = "wasm32")]
+        {
+            use std::sync::atomic::{AtomicU8, Ordering};
+            static FRAMES: AtomicU8 = AtomicU8::new(0);
+            static LAST_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let frames = FRAMES.fetch_add(1, Ordering::Relaxed);
+            if let Some(css_w) = web_sys::window()
+                .and_then(|w| w.inner_width().ok())
+                .and_then(|v| v.as_f64())
+                .map(|v| v as u32)
+            {
+                // Re-run on rotation/resize: the ratio changes with the viewport.
+                let changed = LAST_W.swap(css_w, Ordering::Relaxed) != css_w;
+                if frames == 5 || changed {
+                    let logical = ctx.screen_rect().width() as f64 * ctx.zoom_factor() as f64;
+                    if logical > 1.0 {
+                        let k = css_w as f64 / logical;
+                        if (k - 1.0).abs() > 0.05 {
+                            ctx.set_zoom_factor(k as f32);
+                        }
+                    }
+                }
+            }
+        }
+
+        install_theme(ctx);
+
+        let device = &rs.device;
+        // Resize handling (match the egui "central panel" size)
+        //let available = ctx.available_rect();
+        // let target_size = (
+        //     available.width().max(1.0) as u32,
+        //     available.height().max(1.0) as u32,
+        // );
+        // if target_size != self.size {
+        //     self.resize(rs, target_size);
+        // }
+
+        // Ensure texture is registered exactly once per allocation
+        self.ensure_registered_texture(
+            rs,
+            if self.size.0 < 512 {
+                wgpu::FilterMode::Nearest
+            } else {
+                wgpu::FilterMode::Linear
+            },
+        );
+
+        #[cfg(target_arch = "wasm32")]
+        self.ensure_worker(ctx);
+
+        // Run GPU pipeline
+        if let Some(img) = &self.preview_image {
+            // show image
+            let img = if img.width() != self.size.0 || img.height() != self.size.1 {
+                &image::imageops::resize(
+                    img,
+                    self.size.0,
+                    self.size.1,
+                    image::imageops::FilterType::Nearest,
+                )
+            } else {
+                img
+            };
+            let rgba: image::ImageBuffer<image::Rgba<u8>, Vec<u8>> = img.convert();
+            let rgba = rgba.into_raw();
+            rs.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.color_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * self.size.0),
+                    rows_per_image: Some(self.size.1),
+                },
+                wgpu::Extent3d {
+                    width: self.size.0,
+                    height: self.size.1,
+                    depth_or_array_layers: 1,
+                },
+            );
+        } else {
+            self.run_gpu(rs);
+
+            if self.gui.animate {
+                if self.gif_recorder.is_recording() {
+                    if self.gif_recorder.no_inflight() {
+                        if let Err(e) = self.get_color_image_data(device, &rs.queue) {
+                            self.gif_recorder.status = GifStatus::Error(e.to_string());
+                        }
+                    }
+                    match self.gif_recorder.try_write_frame() {
+                        Err(e) => {
+                            self.gif_recorder.status = GifStatus::Error(e.to_string());
+                            self.gui.animate = false;
+                        }
+                        Ok(true) => {
+                            for _ in 0..(60 / GIF_FRAMERATE) {
+                                self.sim.update(&mut self.seeds, self.size.0);
+                            }
+
+                            self.gif_recorder.frame_count += 1;
+
+                            if self.gif_recorder.should_stop() {
+                                // finish recording
+                                if !self.gif_recorder.finish(
+                                    self.gif_recorder.get_name(self.sim.name(), self.reverse),
+                                ) {
+                                    // cancelled
+                                    self.stop_recording_gif(device, &rs.queue);
+                                }
+
+                                self.gui.animate = false;
+                            } else {
+                                // queue next frame
+                                if let Err(e) = self.get_color_image_data(device, &rs.queue) {
+                                    self.gif_recorder.status = GifStatus::Error(e.to_string());
+                                }
+                            }
+                        }
+
+                        Ok(false) => { /* not ready yet */ }
+                    }
+                } else {
+                    self.sim.update(&mut self.seeds, self.size.0);
+                }
+                rs.queue
+                    .write_buffer(&self.seed_buf, 0, bytemuck::cast_slice(&self.seeds));
+                // Update seed texture for WebGL compatibility
+                self.update_seed_texture_data(&rs.queue, &self.seeds);
+            }
+        }
+
+        // let dt = self.prev_frame_time.elapsed();
+        // self.prev_frame_time = std::time::Instant::now();
+        // self.gui.fps_text = format!(
+        //     "{:5.2} ms/frame (~{:06.0} FPS)",
+        //     dt.as_secs_f64() * 1000.0,
+        //     1.0 / dt.as_secs_f64()
+        // );
+
         // On the web, egui's logical screen can disagree with the CSS viewport by the
         // device pixel ratio: the UI then renders at half size in the top-left corner.
         // Measure the real viewport once and compensate with a zoom factor.
@@ -374,6 +535,8 @@ impl App for JokowifyApp {
 
         // Web drawing: spend a fixed slice of every frame refining the arrangement so the
         // drawing keeps moving, the way the native thread does.
+        self.poll_png_capture();
+
         #[cfg(target_arch = "wasm32")]
         if matches!(self.gui.mode, GuiMode::Draw) {
             self.step_draw_refiner(ctx);
@@ -451,6 +614,12 @@ impl App for JokowifyApp {
                                     self.gui.mode = GuiMode::Transform;
                                     self.change_sim(device, &rs.queue, self.gui.presets[0].clone(), 0);
                                 }
+                                let undo = ui
+                                    .add(egui::Button::new(egui::RichText::new("undo").size(11.5)))
+                                    .on_hover_text("undo last stroke");
+                                if undo.clicked() {
+                                    self.undo_stroke(device, &rs.queue);
+                                }
                             });
 
                             #[cfg(target_arch = "wasm32")]
@@ -492,7 +661,7 @@ impl App for JokowifyApp {
                                 self.ui_new_image_button(ui, Some(w));
                                 ui.add_space(2.0);
                                 ui.horizontal(|ui| {
-                                    let play_w = (ui.available_width() - 52.0).max(80.0);
+                                    let play_w = (ui.available_width() - 100.0).max(70.0);
                                     let play = egui::Button::new("▶ play")
                                         .min_size(egui::vec2(play_w, 38.0));
                                     if ui.add(play).clicked() {
@@ -500,6 +669,14 @@ impl App for JokowifyApp {
                                         self.sim.prepare_play(&mut self.seeds, self.reverse);
                                     }
                                     self.ui_draw_button(ui, device, &rs.queue);
+                                    let png = egui::Button::new(egui::RichText::new("png").size(11.5));
+                                    if ui
+                                        .add_sized([46.0, 34.0], png)
+                                        .on_hover_text("save image")
+                                        .clicked()
+                                    {
+                                        self.start_png_capture(device, &rs.queue);
+                                    }
                                 });
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().button_padding = egui::vec2(7.0, 6.0);
@@ -579,6 +756,13 @@ impl App for JokowifyApp {
                                     self.ui_preset_combo(ui, device, &rs.queue, compact);
                                     ui.separator();
                                     self.ui_draw_button(ui, device, &rs.queue);
+                                    if ui
+                                        .button("save image")
+                                        .on_hover_text("save the current frame as PNG")
+                                        .clicked()
+                                    {
+                                        self.start_png_capture(device, &rs.queue);
+                                    }
                                 });
                             }
                         }
@@ -1492,14 +1676,6 @@ pub fn blend_rgb_images(a: &SourceImg, b: &SourceImg, alpha: f32) -> SourceImg {
 impl JokowifyApp {
     /// The primary action. Rendered on its own row on narrow screens.
     fn ui_new_image_button(&mut self, ui: &mut egui::Ui, width: Option<f32>) {
-        let make = |text: &str| {
-            let mut b = egui::Button::new(text);
-            if let Some(w) = width {
-                b = b.min_size(egui::vec2(w, 42.0));
-            }
-            b
-        };
-
         let primary = |text: &str| {
             egui::Button::new(
                 egui::RichText::new(text)
@@ -1510,11 +1686,11 @@ impl JokowifyApp {
             .stroke(egui::Stroke::NONE)
         };
 
-        let mut response = if !self.gui.has_jokowified_once {
+        let response = if !self.gui.has_jokowified_once {
             // Pulse the outline until the user has tried it once.
             let time = ui.input(|i| i.time);
             let pulse = ((time * 2.0).sin() * 0.5 + 0.5) as f32;
-            // Warm pulse in the accent family — the old blue made the button look focused.
+            // Warm pulse in the accent family. The old blue looked like a focus ring.
             let glow_color = egui::Color32::from_rgb(
                 (255.0 - pulse * 24.0) as u8,
                 (206.0 - pulse * 24.0) as u8,
@@ -1702,14 +1878,16 @@ impl JokowifyApp {
 
     /// Colour swatches for the drawing mode (touch has no hover picker).
     fn ui_color_palette(&mut self, ui: &mut egui::Ui) {
-        for hex in [0x000000u32, 0x86d9e3, 0x383232, 0xD49976, 0x793025] {
+        for hex in [
+            0x000000u32, 0x86d9e3, 0x383232, 0xD49976, 0x793025, 0xFFFFFF,
+        ] {
             let color = egui::Color32::from_rgb(
                 ((hex >> 16) & 0xFF) as u8,
                 ((hex >> 8) & 0xFF) as u8,
                 (hex & 0xFF) as u8,
             );
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
-            ui.painter().circle_filled(rect.center(), 12.5, color);
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(25.0, 25.0), egui::Sense::click());
+            ui.painter().circle_filled(rect.center(), 10.0, color);
             let c = self.gui.drawing_color;
             let selected = (c[0] * 255.0).round() as u32 == ((hex >> 16) & 0xFF)
                 && (c[1] * 255.0).round() as u32 == ((hex >> 8) & 0xFF)
@@ -1717,16 +1895,18 @@ impl JokowifyApp {
             if selected {
                 ui.painter().circle_stroke(
                     rect.center(),
-                    14.5,
+                    12.0,
                     egui::Stroke::new(2.0, egui::Color32::WHITE),
                 );
             }
             if resp.clicked() {
+                // White paints over the canvas, which is how erasing works here.
+                let alpha = if hex == 0xFFFFFF { 1.0 } else { DRAWING_ALPHA };
                 self.gui.drawing_color = [
                     ((hex >> 16) & 0xFF) as f32 / 255.0,
                     ((hex >> 8) & 0xFF) as f32 / 255.0,
                     (hex & 0xFF) as f32 / 255.0,
-                    DRAWING_ALPHA,
+                    alpha,
                 ];
             }
         }

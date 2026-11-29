@@ -70,6 +70,11 @@ impl GifRecorder {
         self.status.not_recording()
     }
 
+    /// Last frame captured by `get_color_image_data`, RGBA8.
+    pub fn take_frame_rgba(&mut self) -> Option<Vec<u8>> {
+        self.poll_inflight()
+    }
+
     fn poll_inflight(&mut self) -> Option<Vec<u8>> {
         if let Some(inflight) = &self.inflight {
             if inflight.ready.load(std::sync::atomic::Ordering::Acquire) {
