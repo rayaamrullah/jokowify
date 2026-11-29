@@ -2,6 +2,8 @@
 
 turns any image into Jokowi. yes, really.
 
+a tribute for our president for his dedication to the nation
+
 ![example](example.gif)
 
 This is a fork of [obamify](https://github.com/Spu7Nix/obamify) by Spu7Nix. Same engine, different face. The algorithm, the renderer and most of the UI are his work, not mine.
