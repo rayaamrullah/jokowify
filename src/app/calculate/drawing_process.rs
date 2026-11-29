@@ -330,6 +330,25 @@ impl DrawRefiner {
         })
     }
 
+    /// Recompute every cached heuristic. Coloring a cell invalidates the score of
+    /// the cell that sits there, and comparing stale scores to fresh ones makes the
+    /// refiner accept swaps that are actually worse (visible as random thrashing).
+    pub fn refresh(&mut self, colors: &[SeedColor], pixel_data: &[PixelData]) {
+        let sidelen = self.sidelen;
+        for apos in 0..self.pixels.len() {
+            let x = (apos as u32 % sidelen) as u16;
+            let y = (apos as u32 / sidelen) as u16;
+            let h = self.pixels[apos].calc_drawing_heuristic(
+                (x, y),
+                self.target_pixels[apos],
+                self.weights[apos],
+                colors,
+                self.proximity_importance,
+            ) + stroke_reward(apos, apos, pixel_data, &self.pixels, 0);
+            self.pixels[apos].update_heuristic(h);
+        }
+    }
+
     pub fn assignments(&self) -> Vec<usize> {
         self.pixels
             .iter()

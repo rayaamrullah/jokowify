@@ -1708,6 +1708,9 @@ impl JokowifyApp {
             self.draw_idle_frames = 0;
             self.draw_colors = self.colors.read().unwrap().clone();
             self.draw_pixels = self.pixeldata.read().unwrap().clone();
+            if let Some(refiner) = self.draw_refiner.as_mut() {
+                refiner.refresh(&self.draw_colors, &self.draw_pixels);
+            }
         }
 
         // Nothing has moved for a while: stop burning frames until the next stroke.
