@@ -171,6 +171,17 @@ pub fn drawing_process_genetic(
         (((DRAWING_CANVAS_SIZE / 4) as f32) * (0.99f32).powi(age as i32 / 30)).round() as u32
     }
 
+    // Painted cells may only shuffle a little: otherwise a stroke near the border
+    // drifts inward until it matches the target photo.
+    const PAINTED_MAX_DIST: u32 = 3;
+    let allowed = |pd: &PixelData| -> u32 {
+        if pd.stroke_id > 0 {
+            PAINTED_MAX_DIST
+        } else {
+            max_dist(frame_count.saturating_sub(pd.last_edited))
+        }
+    };
+
     let swaps_per_generation = SWAPS_PER_GENERATION_PER_PIXEL * pixels.len();
 
     loop {
@@ -190,7 +201,7 @@ pub fn drawing_process_genetic(
             let ay = apos as u16 / settings.sidelen as u16;
 
             //let stroke_id = pixel_data[apos].stroke_id as usize;
-            let max_dist_a = max_dist(frame_count.saturating_sub(pixel_data[apos].last_edited));
+            let max_dist_a = allowed(&pixel_data[apos]);
 
             let bx = (ax as i16 + rng.gen_range(-(max_dist_a as i16)..(max_dist_a as i16 + 1)))
                 .clamp(0, settings.sidelen as i16 - 1) as u16;
@@ -198,7 +209,7 @@ pub fn drawing_process_genetic(
                 .clamp(0, settings.sidelen as i16 - 1) as u16;
             let bpos = by as usize * settings.sidelen as usize + bx as usize;
 
-            let max_dist_b = max_dist(frame_count.saturating_sub(pixel_data[bpos].last_edited));
+            let max_dist_b = allowed(&pixel_data[bpos]);
             if (bx as i32 - ax as i32).abs() > max_dist_b as i32
                 || (by as i32 - ay as i32).abs() > max_dist_b as i32
             {
@@ -338,6 +349,17 @@ impl DrawRefiner {
             (((DRAWING_CANVAS_SIZE / 4) as f32) * (0.99f32).powi(age as i32 / 30)).round() as u32
         }
 
+        // Painted cells may only shuffle a little: without this a stroke near the
+        // border drifts inward until it matches the target photo.
+        const PAINTED_MAX_DIST: u32 = 3;
+        let allowed = |pd: &PixelData| -> u32 {
+            if pd.stroke_id > 0 {
+                PAINTED_MAX_DIST
+            } else {
+                max_dist(frame_count.saturating_sub(pd.last_edited))
+            }
+        };
+
         let sidelen = self.sidelen;
         let mut swaps_made = 0usize;
 
@@ -346,14 +368,14 @@ impl DrawRefiner {
             let ax = apos as u16 % sidelen as u16;
             let ay = apos as u16 / sidelen as u16;
 
-            let max_dist_a = max_dist(frame_count.saturating_sub(pixel_data[apos].last_edited));
+            let max_dist_a = allowed(&pixel_data[apos]);
             let bx = (ax as i16 + self.rng.gen_range(-(max_dist_a as i16)..(max_dist_a as i16 + 1)))
                 .clamp(0, sidelen as i16 - 1) as u16;
             let by = (ay as i16 + self.rng.gen_range(-(max_dist_a as i16)..(max_dist_a as i16 + 1)))
                 .clamp(0, sidelen as i16 - 1) as u16;
             let bpos = by as usize * sidelen as usize + bx as usize;
 
-            let max_dist_b = max_dist(frame_count.saturating_sub(pixel_data[bpos].last_edited));
+            let max_dist_b = allowed(&pixel_data[bpos]);
             if (bx as i32 - ax as i32).abs() > max_dist_b as i32
                 || (by as i32 - ay as i32).abs() > max_dist_b as i32
             {
