@@ -503,3 +503,64 @@ pub fn process<S: ProgressSink>(
         Algorithm::Genetic => process_genetic(unprocessed, settings, tx),
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod engine_tests {
+    use super::*;
+    use crate::app::calculate::util::GenerationSettings;
+
+    fn run(algorithm: Algorithm, sidelen: u32) -> Vec<usize> {
+        let img = image::load_from_memory(include_bytes!("../../../presets/cat/source.png"))
+            .unwrap()
+            .to_rgb8();
+        let unprocessed = UnprocessedPreset {
+            name: "cat".into(),
+            width: img.width(),
+            height: img.height(),
+            source_img: img.into_raw(),
+        };
+        let mut settings = GenerationSettings::default(uuid::Uuid::new_v4(), "cat".into());
+        settings.algorithm = algorithm;
+        settings.sidelen = sidelen;
+
+        let (tx, rx) = std::sync::mpsc::sync_channel::<ProgressMsg>(1 << 16);
+        let mut tx2 = tx.clone();
+        let worker = std::thread::spawn(move || {
+            process(unprocessed, settings, &mut tx2, Arc::new(AtomicBool::new(false)))
+                .map_err(|e| e.to_string())
+        });
+        drop(tx);
+        let mut done = None;
+        for msg in rx {
+            match msg {
+                ProgressMsg::Done(p) => done = Some(p),
+                ProgressMsg::Error(e) => panic!("engine error: {e}"),
+                _ => {}
+            }
+        }
+        worker.join().unwrap().unwrap();
+        let preset = done.expect("engine never reported Done");
+        assert_eq!(preset.inner.width, sidelen);
+        assert_eq!(preset.inner.source_img.len(), (sidelen * sidelen * 3) as usize);
+        preset.assignments
+    }
+
+    fn assert_permutation(a: &[usize], n: usize) {
+        assert_eq!(a.len(), n);
+        let mut seen = vec![false; n];
+        for &i in a {
+            assert!(i < n && !seen[i], "not a permutation");
+            seen[i] = true;
+        }
+    }
+
+    #[test]
+    fn genetic_returns_a_full_permutation() {
+        assert_permutation(&run(Algorithm::Genetic, 64), 64 * 64);
+    }
+
+    #[test]
+    fn optimal_returns_a_full_permutation() {
+        assert_permutation(&run(Algorithm::Optimal, 32), 32 * 32);
+    }
+}

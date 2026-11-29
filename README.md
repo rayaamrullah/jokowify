@@ -37,7 +37,7 @@ Web version:
 2. Replace `src/app/calculate/weights256.png` with a matching weight map. All white means every cell counts the same.
 3. Run `cargo run --release --bin gen_presets --features gen`
 
-That last command recomputes the assignments in `presets/` for the new target and refreshes the preview images.
+That last command recomputes the assignments in `presets/` for the new target. The `output.png` previews in each preset folder are not regenerated.
 
 ## Deploy
 
@@ -63,11 +63,11 @@ That builds, zips `dist/` into `jokowify-web.zip`, and reminds you to upload it 
 
 ## Phones and drawing
 
-Below 620 px the toolbar switches to a touch layout. The main button gets its own row, buttons get bigger, and the canvas takes what is left. None of that adds weight to the wasm.
+Below 620 px the layout switches to touch. The main button sits under the title, and the preset picker, play, reverse and gif move to a bar at the bottom, within thumb reach. Every target is 44 px tall. None of that adds weight to the wasm.
 
 The pencil opens drawing mode. On desktop a background thread keeps rearranging what you draw. Browsers have no threads, so the web build does the same work a slice at a time, then stops after a moment.
 
-Six colours, the last one white, which is how you erase: it paints over whatever is there. "undo" throws away your last stroke.
+Six colours, the last one white, which is how you erase: it paints over whatever is there. Keys 1 to 6 pick a colour on a keyboard. "undo" throws away your last stroke, "clear" starts over.
 
 Opening the page with `?draw` at the end of the URL jumps straight into drawing mode.
 

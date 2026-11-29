@@ -3,6 +3,7 @@
 
 # trunk output folder
 dist
+dist-dev
 
 # Rust compile target directories:
 target

@@ -378,3 +378,50 @@ impl Sim {
 //         .to_string_lossy()
 //         .into_owned()
 // }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod sim_tests {
+    use super::*;
+
+    #[test]
+    fn preset_morph_converges_on_the_target() {
+        let img = image::load_from_memory(include_bytes!("../../presets/cat/source.png"))
+            .unwrap()
+            .to_rgb8();
+        let assignments: Vec<usize> = include_str!("../../presets/cat/assignments.json")
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .split(',')
+            .map(|s| s.parse().unwrap())
+            .collect();
+        let preset = Preset {
+            inner: UnprocessedPreset {
+                name: "cat".into(),
+                width: img.width(),
+                height: img.height(),
+                source_img: img.into_raw(),
+            },
+            assignments,
+        };
+        let side = 1024;
+        let (_, mut seeds, _, mut sim) = init_image(side, preset);
+        sim.prepare_play(&mut seeds, false);
+        let mean_err = |sim: &Sim, seeds: &[SeedPos]| {
+            sim.cells
+                .iter()
+                .zip(seeds)
+                .map(|(c, p)| ((c.dstx - p.xy[0]).powi(2) + (c.dsty - p.xy[1]).powi(2)).sqrt())
+                .sum::<f32>()
+                / seeds.len() as f32
+        };
+        let start = mean_err(&sim, &seeds);
+        for _ in 0..900 {
+            sim.update(&mut seeds, side);
+        }
+        let end = mean_err(&sim, &seeds);
+        let cell = side as f32 / 128.0;
+        println!("mean distance to target: {start:.1}px -> {end:.1}px (cell {cell}px)");
+        assert!(end < start * 0.1 && end < 2.0 * cell, "sim did not converge");
+    }
+}

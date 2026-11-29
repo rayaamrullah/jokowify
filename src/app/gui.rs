@@ -3,8 +3,10 @@ use super::DRAWING_ALPHA;
 use super::GuiMode;
 use super::JokowifyApp;
 use crate::app::DEFAULT_RESOLUTION;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::app::calculate;
 use crate::app::calculate::ProgressMsg;
+use crate::app::calculate::util::Algorithm;
 use crate::app::calculate::util::CropScale;
 use crate::app::calculate::util::GenerationSettings;
 use crate::app::calculate::util::SourceImg;
@@ -17,6 +19,8 @@ use eframe::App;
 use eframe::Frame;
 use egui::Color32;
 use egui::Modal;
+use egui::RichText;
+use egui::Stroke;
 use egui::TextureHandle;
 use egui::Window;
 use image::buffer::ConvertBuffer;
@@ -26,8 +30,48 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use uuid::Uuid;
 
-// #[cfg(not(target_arch = "wasm32"))]
-// use std::thread as wasm_thread;
+const SOURCE_URL: &str = "https://github.com/rayaamrullah/jokowify";
+
+// ---------------------------------------------------------------------------
+// Visual language. Near-black workspace so the image is the brightest thing on
+// screen, one warm accent reserved for the primary action and the current
+// selection, everything else in two neutral layers.
+// ---------------------------------------------------------------------------
+const BG: Color32 = Color32::from_rgb(14, 15, 19);
+const CANVAS_BG: Color32 = Color32::from_rgb(9, 10, 13);
+const SURFACE: Color32 = Color32::from_rgb(24, 26, 32);
+const SURFACE_HI: Color32 = Color32::from_rgb(34, 37, 46);
+const SURFACE_HOVER: Color32 = Color32::from_rgb(46, 50, 62);
+const SURFACE_PRESS: Color32 = Color32::from_rgb(56, 61, 75);
+const HAIRLINE: Color32 = Color32::from_rgb(40, 44, 54);
+const TEXT: Color32 = Color32::from_rgb(236, 238, 242);
+const TEXT_SOFT: Color32 = Color32::from_rgb(200, 204, 214);
+const MUTED: Color32 = Color32::from_rgb(150, 156, 170);
+const ACCENT: Color32 = Color32::from_rgb(224, 164, 88);
+const ACCENT_HI: Color32 = Color32::from_rgb(238, 184, 114);
+const ACCENT_LO: Color32 = Color32::from_rgb(200, 142, 70);
+/// Text on the accent fill.
+const INK: Color32 = Color32::from_rgb(28, 20, 8);
+const RADIUS: u8 = 8;
+
+/// Drawing palette. The last entry is white, which is how erasing works:
+/// it paints over whatever is there.
+const PALETTE: [(u32, &str); 6] = [
+    (0x000000, "black"),
+    (0x86d9e3, "sky"),
+    (0x383232, "charcoal"),
+    (0xD49976, "skin"),
+    (0x793025, "brick"),
+    (0xFFFFFF, "white, erases"),
+];
+
+fn hex_rgb(hex: u32) -> [u8; 3] {
+    [
+        ((hex >> 16) & 0xFF) as u8,
+        ((hex >> 8) & 0xFF) as u8,
+        (hex & 0xFF) as u8,
+    ]
+}
 
 #[derive(Default)]
 struct GuiImageCache {
@@ -41,17 +85,17 @@ pub(crate) struct GuiState {
     pub drawing_color: [f32; 4],
     mode: GuiMode,
     pub animate: bool,
-    //pub fps_text: String,
     show_progress_modal: Option<Uuid>,
+    progress_error: Option<String>,
     last_progress: f32,
     process_cancelled: Arc<AtomicBool>,
-    //pub currently_processing: Option<Preset>,
     pub presets: Vec<Preset>,
-    //pub current_settings: GenerationSettings,
     configuring_generation: Option<(SourceImg, GenerationSettings, GuiImageCache)>,
     saved_config: Option<(SourceImg, GenerationSettings)>,
     pub current_preset: usize,
     error_message: Option<String>,
+    /// Which spacing set is installed, so the style is only rebuilt on a change.
+    theme_compact: Option<bool>,
 
     has_jokowified_once: bool,
 }
@@ -64,34 +108,32 @@ impl GuiState {
     ) -> GuiState {
         GuiState {
             animate: true,
-            //fps_text: String::new(),
             presets,
             mode: GuiMode::Transform,
             show_progress_modal: None,
+            progress_error: None,
             last_progress: 0.0,
             process_cancelled: Arc::new(AtomicBool::new(false)),
             last_mouse_pos: None,
             drawing_color: [0.0, 0.0, 0.0, DRAWING_ALPHA],
-            //currently_processing: None,
-            //current_settings: GenerationSettings::default(),
             configuring_generation: None,
             saved_config: None,
             current_preset,
             error_message: None,
+            theme_compact: None,
             has_jokowified_once,
         }
     }
 
     fn show_progress_modal(&mut self, id: Uuid) {
         self.show_progress_modal = Some(id);
-        #[cfg(target_arch = "wasm32")]
-        hide_icons();
+        self.progress_error = None;
+        self.last_progress = 0.0;
     }
 
     fn hide_progress_modal(&mut self) {
         self.show_progress_modal = None;
-        #[cfg(target_arch = "wasm32")]
-        show_icons();
+        self.progress_error = None;
     }
 
     fn show_error(&mut self, msg: String) {
@@ -103,58 +145,32 @@ impl GuiState {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-fn show_icons() {
-    use wasm_bindgen::JsCast;
-    // show .bottom-left-icons class after processing
-    if let Some(document) = web_sys::window().and_then(|w| w.document()) {
-        if let Some(icons) = document.query_selector(".bottom-left-icons").ok().flatten() {
-            let _ = icons
-                .dyn_ref::<web_sys::HtmlElement>()
-                .map(|e| e.style().set_property("display", "flex"));
-        }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn hide_icons() {
-    use wasm_bindgen::JsCast;
-    // hide .bottom-left-icons class while processing
-    if let Some(document) = web_sys::window().and_then(|w| w.document()) {
-        if let Some(icons) = document.query_selector(".bottom-left-icons").ok().flatten() {
-            let _ = icons
-                .dyn_ref::<web_sys::HtmlElement>()
-                .map(|e| e.style().set_property("display", "none"));
-        }
-    }
-}
-
-
-/// One place for the visual language: dark canvas, warm accent, generous spacing.
-pub(crate) const ACCENT: egui::Color32 = egui::Color32::from_rgb(224, 164, 88);
-pub(crate) const SURFACE: egui::Color32 = egui::Color32::from_rgb(24, 26, 32);
-pub(crate) const SURFACE_HI: egui::Color32 = egui::Color32::from_rgb(34, 37, 46);
-pub(crate) const HAIRLINE: egui::Color32 = egui::Color32::from_rgb(44, 48, 58);
-pub(crate) const MUTED: egui::Color32 = egui::Color32::from_rgb(150, 156, 170);
-
-fn install_theme(ctx: &egui::Context) {
+fn install_theme(ctx: &egui::Context, compact: bool) {
     use egui::CornerRadius;
+    use egui::{FontFamily, FontId, TextStyle};
 
     let mut v = egui::Visuals::dark();
-    v.panel_fill = egui::Color32::from_rgb(14, 15, 19);
+    v.panel_fill = BG;
     v.window_fill = SURFACE;
-    v.extreme_bg_color = egui::Color32::from_rgb(9, 10, 13);
+    v.extreme_bg_color = CANVAS_BG;
     v.faint_bg_color = SURFACE_HI;
-    v.override_text_color = Some(egui::Color32::from_rgb(236, 238, 242));
-    v.window_corner_radius = CornerRadius::same(14);
-    v.menu_corner_radius = CornerRadius::same(12);
+    v.override_text_color = Some(TEXT);
+    v.hyperlink_color = MUTED;
+    v.window_corner_radius = CornerRadius::same(12);
+    v.menu_corner_radius = CornerRadius::same(10);
+    v.window_stroke = Stroke::new(1.0, HAIRLINE);
     v.window_shadow = egui::epaint::Shadow {
-        offset: [0, 8],
-        blur: 24,
+        offset: [0, 10],
+        blur: 28,
         spread: 0,
-        color: egui::Color32::from_black_alpha(120),
+        color: Color32::from_black_alpha(140),
     };
-    v.popup_shadow = v.window_shadow;
+    v.popup_shadow = egui::epaint::Shadow {
+        offset: [0, 6],
+        blur: 18,
+        spread: 0,
+        color: Color32::from_black_alpha(120),
+    };
 
     for w in [
         &mut v.widgets.noninteractive,
@@ -163,39 +179,266 @@ fn install_theme(ctx: &egui::Context) {
         &mut v.widgets.active,
         &mut v.widgets.open,
     ] {
-        w.corner_radius = CornerRadius::same(10);
+        w.corner_radius = CornerRadius::same(RADIUS);
+        w.expansion = 0.0;
     }
     v.widgets.noninteractive.bg_fill = SURFACE;
-    v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, HAIRLINE);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, HAIRLINE);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
     v.widgets.inactive.bg_fill = SURFACE_HI;
     v.widgets.inactive.weak_bg_fill = SURFACE_HI;
-    v.widgets.inactive.bg_stroke = egui::Stroke::NONE;
-    v.widgets.hovered.bg_fill = egui::Color32::from_rgb(46, 50, 62);
-    v.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(46, 50, 62);
-    v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.5));
-    v.widgets.active.bg_fill = ACCENT;
-    v.widgets.active.weak_bg_fill = ACCENT;
-    v.widgets.active.fg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(20, 16, 8));
-    v.widgets.active.bg_stroke = egui::Stroke::new(1.0, ACCENT);
-    v.widgets.active.expansion = 0.0;
-    v.widgets.hovered.expansion = 0.0;
-    v.widgets.open.bg_stroke = egui::Stroke::new(1.0, ACCENT.gamma_multiply(0.6));
-    v.selection.bg_fill = ACCENT.gamma_multiply(0.35);
-    v.selection.stroke = egui::Stroke::new(1.0, ACCENT);
+    v.widgets.inactive.bg_stroke = Stroke::NONE;
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_SOFT);
+    v.widgets.hovered.bg_fill = SURFACE_HOVER;
+    v.widgets.hovered.weak_bg_fill = SURFACE_HOVER;
+    v.widgets.hovered.bg_stroke = Stroke::NONE;
+    v.widgets.hovered.fg_stroke = Stroke::new(1.5, TEXT);
+    v.widgets.active.bg_fill = SURFACE_PRESS;
+    v.widgets.active.weak_bg_fill = SURFACE_PRESS;
+    v.widgets.active.bg_stroke = Stroke::NONE;
+    v.widgets.active.fg_stroke = Stroke::new(1.5, TEXT);
+    v.widgets.open.bg_fill = SURFACE_HOVER;
+    v.widgets.open.weak_bg_fill = SURFACE_HOVER;
+    v.widgets.open.bg_stroke = Stroke::new(1.0, ACCENT.gamma_multiply(0.6));
+    v.selection.bg_fill = ACCENT.gamma_multiply(0.38);
+    v.selection.stroke = Stroke::new(1.5, ACCENT);
+    v.slider_trailing_fill = true;
+    v.text_cursor.stroke = Stroke::new(2.0, ACCENT);
+    v.handle_shape = egui::style::HandleShape::Circle;
+
     let mut style = (*ctx.style()).clone();
     style.visuals = v;
-    style.spacing.item_spacing = egui::vec2(9.0, 9.0);
-    style.spacing.button_padding = egui::vec2(14.0, 8.0);
-    style.spacing.menu_margin = egui::Margin::same(8);
-    use egui::{FontFamily, FontId, TextStyle};
+
     let mut text = std::collections::BTreeMap::new();
-    text.insert(TextStyle::Heading, FontId::new(20.0, FontFamily::Proportional));
-    text.insert(TextStyle::Body, FontId::new(14.5, FontFamily::Proportional));
-    text.insert(TextStyle::Button, FontId::new(14.5, FontFamily::Proportional));
-    text.insert(TextStyle::Small, FontId::new(12.0, FontFamily::Proportional));
+    text.insert(TextStyle::Heading, FontId::new(19.0, FontFamily::Proportional));
+    text.insert(TextStyle::Body, FontId::new(15.0, FontFamily::Proportional));
+    text.insert(TextStyle::Button, FontId::new(15.0, FontFamily::Proportional));
+    text.insert(TextStyle::Small, FontId::new(12.5, FontFamily::Proportional));
+    text.insert(TextStyle::Monospace, FontId::new(13.5, FontFamily::Monospace));
     style.text_styles = text;
-    style.visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, HAIRLINE);
+
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 6.0);
+    style.spacing.menu_margin = egui::Margin::same(6);
+    style.spacing.window_margin = egui::Margin::same(18);
+    // Phones get finger-sized targets; desktop stays compact.
+    style.spacing.interact_size.y = if compact { 44.0 } else { 34.0 };
+    style.spacing.slider_rail_height = 4.0;
+    style.spacing.combo_height = 360.0;
+    style.interaction.selectable_labels = false;
     ctx.set_style(style);
+}
+
+// ---------------------------------------------------------------------------
+// Icons, drawn as vectors in one stroke weight so they stay crisp at any zoom.
+// ---------------------------------------------------------------------------
+#[derive(Clone, Copy, PartialEq)]
+enum Icon {
+    Play,
+    Pencil,
+    Back,
+    Undo,
+    Clear,
+    Reverse,
+    Download,
+    Image,
+}
+
+fn paint_icon(p: &egui::Painter, r: egui::Rect, icon: Icon, c: Color32) {
+    use egui::Shape;
+    let at = |x: f32, y: f32| r.min + egui::vec2(x * r.width(), y * r.height());
+    let s = Stroke::new(1.8, c);
+    let line = |pts: Vec<egui::Pos2>| Shape::line(pts, s);
+    match icon {
+        Icon::Play => {
+            p.add(Shape::convex_polygon(
+                vec![at(0.26, 0.16), at(0.86, 0.5), at(0.26, 0.84)],
+                c,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Pencil => {
+            p.add(Shape::closed_line(
+                vec![at(0.66, 0.12), at(0.88, 0.34), at(0.38, 0.84), at(0.16, 0.62)],
+                s,
+            ));
+            p.add(Shape::convex_polygon(
+                vec![at(0.16, 0.62), at(0.38, 0.84), at(0.1, 0.9)],
+                c,
+                Stroke::NONE,
+            ));
+            p.line_segment([at(0.56, 0.22), at(0.78, 0.44)], s);
+        }
+        Icon::Back => {
+            p.line_segment([at(0.84, 0.5), at(0.2, 0.5)], s);
+            p.add(line(vec![at(0.46, 0.24), at(0.2, 0.5), at(0.46, 0.76)]));
+        }
+        Icon::Undo => {
+            let mut pts = vec![at(0.24, 0.36), at(0.6, 0.36)];
+            let (cx, cy) = (0.6, 0.56);
+            for i in 1..=10 {
+                let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / 10.0;
+                pts.push(at(cx + 0.22 * a.cos(), cy + 0.2 * a.sin()));
+            }
+            pts.push(at(0.32, 0.76));
+            p.add(line(pts));
+            p.add(line(vec![at(0.38, 0.22), at(0.24, 0.36), at(0.38, 0.5)]));
+        }
+        Icon::Clear => {
+            p.line_segment([at(0.24, 0.24), at(0.76, 0.76)], s);
+            p.line_segment([at(0.76, 0.24), at(0.24, 0.76)], s);
+        }
+        Icon::Reverse => {
+            p.line_segment([at(0.16, 0.32), at(0.8, 0.32)], s);
+            p.add(line(vec![at(0.64, 0.16), at(0.82, 0.32), at(0.64, 0.48)]));
+            p.line_segment([at(0.84, 0.68), at(0.2, 0.68)], s);
+            p.add(line(vec![at(0.36, 0.52), at(0.18, 0.68), at(0.36, 0.84)]));
+        }
+        Icon::Download => {
+            p.line_segment([at(0.5, 0.12), at(0.5, 0.64)], s);
+            p.add(line(vec![at(0.28, 0.44), at(0.5, 0.66), at(0.72, 0.44)]));
+            p.line_segment([at(0.16, 0.86), at(0.84, 0.86)], s);
+        }
+        Icon::Image => {
+            p.rect_stroke(
+                egui::Rect::from_min_max(at(0.1, 0.18), at(0.9, 0.82)),
+                2.0,
+                s,
+                egui::StrokeKind::Middle,
+            );
+            p.add(line(vec![
+                at(0.16, 0.76),
+                at(0.4, 0.5),
+                at(0.58, 0.68),
+                at(0.7, 0.56),
+                at(0.84, 0.7),
+            ]));
+            p.circle_filled(at(0.66, 0.36), 0.07 * r.width(), c);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Primary,
+    Secondary,
+    Ghost,
+}
+
+/// The one button used everywhere: optional icon, optional label, three weights.
+fn tool_button(
+    ui: &mut egui::Ui,
+    icon: Option<Icon>,
+    text: &str,
+    kind: Kind,
+    selected: bool,
+    min_width: f32,
+) -> egui::Response {
+    let h = ui.spacing().interact_size.y;
+    let icon_side = 16.0;
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = (!text.is_empty()).then(|| {
+        let fg = if kind == Kind::Primary { INK } else { TEXT };
+        ui.painter().layout_no_wrap(text.to_owned(), font.clone(), fg)
+    });
+    let text_w = galley.as_ref().map_or(0.0, |g| g.size().x);
+    let gap = if icon.is_some() && !text.is_empty() { 8.0 } else { 0.0 };
+    let content_w = icon.map_or(0.0, |_| icon_side) + gap + text_w;
+    let pad = if text.is_empty() { 0.0 } else { 14.0 };
+    let w = (content_w + pad * 2.0).max(min_width).max(h);
+
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, text)
+    });
+
+    if ui.is_rect_visible(rect) {
+        let enabled = ui.is_enabled();
+        let hovered = resp.hovered() && enabled;
+        let pressed = resp.is_pointer_button_down_on() && enabled;
+        let (fill, stroke, fg) = match kind {
+            Kind::Primary => (
+                if pressed {
+                    ACCENT_LO
+                } else if hovered {
+                    ACCENT_HI
+                } else {
+                    ACCENT
+                },
+                Stroke::NONE,
+                INK,
+            ),
+            _ if selected => (
+                ACCENT.gamma_multiply(if hovered { 0.24 } else { 0.16 }),
+                Stroke::new(1.0, ACCENT.gamma_multiply(0.7)),
+                ACCENT_HI,
+            ),
+            Kind::Secondary => (
+                if pressed {
+                    SURFACE_PRESS
+                } else if hovered {
+                    SURFACE_HOVER
+                } else {
+                    SURFACE_HI
+                },
+                Stroke::NONE,
+                TEXT,
+            ),
+            Kind::Ghost => (
+                if pressed {
+                    SURFACE_HOVER
+                } else if hovered {
+                    SURFACE_HI
+                } else {
+                    Color32::TRANSPARENT
+                },
+                Stroke::NONE,
+                if hovered { TEXT } else { TEXT_SOFT },
+            ),
+        };
+        let painter = ui.painter();
+        painter.rect(rect, RADIUS, fill, stroke, egui::StrokeKind::Inside);
+        if resp.has_focus() {
+            painter.rect_stroke(
+                rect.expand(2.0),
+                RADIUS + 2,
+                Stroke::new(1.5, ACCENT),
+                egui::StrokeKind::Outside,
+            );
+        }
+        let mut x = rect.center().x - content_w / 2.0;
+        if let Some(icon) = icon {
+            let ir = egui::Rect::from_min_size(
+                egui::pos2(x, rect.center().y - icon_side / 2.0),
+                egui::vec2(icon_side, icon_side),
+            );
+            paint_icon(painter, ir, icon, fg);
+            x += icon_side + gap;
+        }
+        if let Some(galley) = galley {
+            let pos = egui::pos2(x, rect.center().y - galley.size().y / 2.0);
+            painter.galley(pos, galley, fg);
+        }
+    }
+    resp
+}
+
+fn wordmark(ui: &mut egui::Ui) {
+    ui.label(RichText::new("jokowify").size(19.0).strong().color(TEXT));
+}
+
+fn muted(text: impl Into<String>) -> RichText {
+    RichText::new(text.into()).color(MUTED).size(13.0)
+}
+
+fn truncate(name: &str, max_chars: usize) -> String {
+    if name.chars().count() > max_chars {
+        let short: String = name.chars().take(max_chars.saturating_sub(1).max(1)).collect();
+        format!("{short}…")
+    } else {
+        name.to_owned()
+    }
 }
 
 impl App for JokowifyApp {
@@ -208,61 +451,41 @@ impl App for JokowifyApp {
             return;
         };
 
-        // Deep link: /?draw opens drawing mode straight away, handy on phones.
-        #[cfg(target_arch = "wasm32")]
-        if !matches!(self.gui.mode, GuiMode::Draw) && self.sim.name() != "canvas" {
-            let wants_draw = web_sys::window()
-                .and_then(|w| w.location().search().ok())
-                .map(|q| q.contains("draw"))
-                .unwrap_or(false);
-            if wants_draw {
-                self.gui.mode = GuiMode::Draw;
-                self.init_canvas(&rs.device, &rs.queue);
-            }
-        }
-
-        // On the web, egui's logical screen can disagree with the CSS viewport by the
-        // device pixel ratio: the UI then renders at half size in the top-left corner.
-        // Measure the real viewport once and compensate with a zoom factor.
+        // On some browsers the canvas buffer is not scaled by the device pixel ratio, so
+        // egui's screen (in points) ends up a fraction or a multiple of the CSS viewport
+        // and the whole UI renders at the wrong size. Keep one invariant instead:
+        // egui's screen width in points equals the CSS width. Points scale as 1/zoom,
+        // so the zoom that restores it is `zoom * screen_points / css_width`. When the
+        // browser behaves, that ratio is 1 and nothing happens. This is the only place
+        // that sets the zoom.
         #[cfg(target_arch = "wasm32")]
         {
             use std::sync::atomic::{AtomicU8, Ordering};
-            static FRAMES: AtomicU8 = AtomicU8::new(0);
-            static LAST_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            let frames = FRAMES.fetch_add(1, Ordering::Relaxed);
-            if let Some(css_w) = web_sys::window()
+            // Frames to wait after a change: the new zoom only reaches screen_rect
+            // on a later frame, and measuring earlier would overshoot.
+            static COOLDOWN: AtomicU8 = AtomicU8::new(3);
+            let cooldown = COOLDOWN.load(Ordering::Relaxed);
+            if cooldown > 0 {
+                COOLDOWN.store(cooldown - 1, Ordering::Relaxed);
+            } else if let Some(css_w) = web_sys::window()
                 .and_then(|w| w.inner_width().ok())
                 .and_then(|v| v.as_f64())
-                .map(|v| v as u32)
             {
-                // Re-run on rotation/resize: the ratio changes with the viewport.
-                let changed = LAST_W.swap(css_w, Ordering::Relaxed) != css_w;
-                if frames >= 3 && (frames == 5 || changed) && css_w > 100 {
-                    let logical = ctx.screen_rect().width() as f64 * ctx.zoom_factor() as f64;
-                    if logical > 100.0 {
-                        // Clamp hard: a bogus ratio (0, NaN, huge) makes the whole UI
-                        // disappear, which reads as a black screen.
-                        let k = (css_w as f64 / logical).clamp(0.5, 4.0);
-                        if k.is_finite() && (k - 1.0).abs() > 0.15 {
-                            ctx.set_zoom_factor(k as f32);
-                        }
+                let points = ctx.screen_rect().width() as f64;
+                let zoom = ctx.zoom_factor() as f64;
+                if css_w > 100.0 && points > 50.0 {
+                    let ratio = points / css_w;
+                    if ratio.is_finite() && (ratio - 1.0).abs() > 0.04 {
+                        // Clamp hard: a bogus value makes the UI vanish (a black screen).
+                        let target = (zoom * ratio).clamp(0.25, 4.0);
+                        ctx.set_zoom_factor(target as f32);
+                        COOLDOWN.store(3, Ordering::Relaxed);
                     }
                 }
             }
         }
 
-        install_theme(ctx);
-
         let device = &rs.device;
-        // Resize handling (match the egui "central panel" size)
-        //let available = ctx.available_rect();
-        // let target_size = (
-        //     available.width().max(1.0) as u32,
-        //     available.height().max(1.0) as u32,
-        // );
-        // if target_size != self.size {
-        //     self.resize(rs, target_size);
-        // }
 
         // Ensure texture is registered exactly once per allocation
         self.ensure_registered_texture(
@@ -338,7 +561,7 @@ impl App for JokowifyApp {
                                 if !self.gif_recorder.finish(
                                     self.gif_recorder.get_name(self.sim.name(), self.reverse),
                                 ) {
-                                    // cancelled
+                                    // cancelled, or handed over to the browser's save dialog
                                     self.stop_recording_gif(device, &rs.queue);
                                 }
 
@@ -363,835 +586,286 @@ impl App for JokowifyApp {
             }
         }
 
-        // let dt = self.prev_frame_time.elapsed();
-        // self.prev_frame_time = std::time::Instant::now();
-        // self.gui.fps_text = format!(
-        //     "{:5.2} ms/frame (~{:06.0} FPS)",
-        //     dt.as_secs_f64() * 1000.0,
-        //     1.0 / dt.as_secs_f64()
-        // );
-
-        // On the web, egui's logical screen can disagree with the CSS viewport by the
-        // device pixel ratio: the UI then renders at half size in the top-left corner.
-        // Measure the real viewport once and compensate with a zoom factor.
+        // Deep link: /?draw opens drawing mode directly (handy on phones).
         #[cfg(target_arch = "wasm32")]
         {
-            use std::sync::atomic::{AtomicU8, Ordering};
-            static FRAMES: AtomicU8 = AtomicU8::new(0);
-            static LAST_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-            let frames = FRAMES.fetch_add(1, Ordering::Relaxed);
-            if let Some(css_w) = web_sys::window()
-                .and_then(|w| w.inner_width().ok())
-                .and_then(|v| v.as_f64())
-                .map(|v| v as u32)
-            {
-                // Re-run on rotation/resize: the ratio changes with the viewport.
-                let changed = LAST_W.swap(css_w, Ordering::Relaxed) != css_w;
-                if frames >= 3 && (frames == 5 || changed) && css_w > 100 {
-                    let logical = ctx.screen_rect().width() as f64 * ctx.zoom_factor() as f64;
-                    if logical > 100.0 {
-                        // Clamp hard: a bogus ratio (0, NaN, huge) makes the whole UI
-                        // disappear, which reads as a black screen.
-                        let k = (css_w as f64 / logical).clamp(0.5, 4.0);
-                        if k.is_finite() && (k - 1.0).abs() > 0.15 {
-                            ctx.set_zoom_factor(k as f32);
-                        }
-                    }
-                }
-            }
-        }
-
-        install_theme(ctx);
-
-        let device = &rs.device;
-        // Resize handling (match the egui "central panel" size)
-        //let available = ctx.available_rect();
-        // let target_size = (
-        //     available.width().max(1.0) as u32,
-        //     available.height().max(1.0) as u32,
-        // );
-        // if target_size != self.size {
-        //     self.resize(rs, target_size);
-        // }
-
-        // Ensure texture is registered exactly once per allocation
-        self.ensure_registered_texture(
-            rs,
-            if self.size.0 < 512 {
-                wgpu::FilterMode::Nearest
-            } else {
-                wgpu::FilterMode::Linear
-            },
-        );
-
-        #[cfg(target_arch = "wasm32")]
-        self.ensure_worker(ctx);
-
-        // Run GPU pipeline
-        if let Some(img) = &self.preview_image {
-            // show image
-            let img = if img.width() != self.size.0 || img.height() != self.size.1 {
-                &image::imageops::resize(
-                    img,
-                    self.size.0,
-                    self.size.1,
-                    image::imageops::FilterType::Nearest,
-                )
-            } else {
-                img
-            };
-            let rgba: image::ImageBuffer<image::Rgba<u8>, Vec<u8>> = img.convert();
-            let rgba = rgba.into_raw();
-            rs.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.color_tex,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * self.size.0),
-                    rows_per_image: Some(self.size.1),
-                },
-                wgpu::Extent3d {
-                    width: self.size.0,
-                    height: self.size.1,
-                    depth_or_array_layers: 1,
-                },
-            );
-        } else {
-            self.run_gpu(rs);
-
-            if self.gui.animate {
-                if self.gif_recorder.is_recording() {
-                    if self.gif_recorder.no_inflight() {
-                        if let Err(e) = self.get_color_image_data(device, &rs.queue) {
-                            self.gif_recorder.status = GifStatus::Error(e.to_string());
-                        }
-                    }
-                    match self.gif_recorder.try_write_frame() {
-                        Err(e) => {
-                            self.gif_recorder.status = GifStatus::Error(e.to_string());
-                            self.gui.animate = false;
-                        }
-                        Ok(true) => {
-                            for _ in 0..(60 / GIF_FRAMERATE) {
-                                self.sim.update(&mut self.seeds, self.size.0);
-                            }
-
-                            self.gif_recorder.frame_count += 1;
-
-                            if self.gif_recorder.should_stop() {
-                                // finish recording
-                                if !self.gif_recorder.finish(
-                                    self.gif_recorder.get_name(self.sim.name(), self.reverse),
-                                ) {
-                                    // cancelled
-                                    self.stop_recording_gif(device, &rs.queue);
-                                }
-
-                                self.gui.animate = false;
-                            } else {
-                                // queue next frame
-                                if let Err(e) = self.get_color_image_data(device, &rs.queue) {
-                                    self.gif_recorder.status = GifStatus::Error(e.to_string());
-                                }
-                            }
-                        }
-
-                        Ok(false) => { /* not ready yet */ }
-                    }
-                } else {
-                    self.sim.update(&mut self.seeds, self.size.0);
-                }
-                rs.queue
-                    .write_buffer(&self.seed_buf, 0, bytemuck::cast_slice(&self.seeds));
-                // Update seed texture for WebGL compatibility
-                self.update_seed_texture_data(&rs.queue, &self.seeds);
-            }
-        }
-
-        // let dt = self.prev_frame_time.elapsed();
-        // self.prev_frame_time = std::time::Instant::now();
-        // self.gui.fps_text = format!(
-        //     "{:5.2} ms/frame (~{:06.0} FPS)",
-        //     dt.as_secs_f64() * 1000.0,
-        //     1.0 / dt.as_secs_f64()
-        // );
-
-        // Deep link: /?draw opens drawing mode directly (handy on phones,
-        // where the pencil is a small target).
-        #[cfg(target_arch = "wasm32")]
-        {
-            if !matches!(self.gui.mode, GuiMode::Draw) && self.sim.name() != "canvas" {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            // Only once: otherwise leaving drawing mode bounced straight back into it.
+            static DEEP_LINK_DONE: AtomicBool = AtomicBool::new(false);
+            if !DEEP_LINK_DONE.swap(true, Ordering::Relaxed) {
                 let wants_draw = web_sys::window()
                     .and_then(|w| w.location().search().ok())
                     .map(|q| q.contains("draw"))
                     .unwrap_or(false);
                 if wants_draw {
-                    self.gui.mode = GuiMode::Draw;
-                    self.init_canvas(device, &rs.queue);
+                    self.enter_draw_mode(device, &rs.queue);
                 }
             }
         }
 
         // Web drawing: spend a fixed slice of every frame refining the arrangement so the
         // drawing keeps moving, the way the native thread does.
-
         #[cfg(target_arch = "wasm32")]
         if matches!(self.gui.mode, GuiMode::Draw) {
             self.step_draw_refiner(ctx);
         }
 
-        let screen_width = ctx.available_rect().width();
-        let is_landscape = screen_width > ctx.available_rect().height();
-        let mobile_layout = screen_width < 750.0;
-        // Touch-first layout: one-handed phones and small browser windows.
-        let compact = screen_width < 620.0;
-
-        if compact {
-            let mut style = (*ctx.style()).clone();
-            style.spacing.interact_size.y = 38.0;
-            style.spacing.button_padding = egui::vec2(12.0, 6.0);
-            style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-            ctx.set_style(style);
+        // Drawing mode: the native refiner thread reports through the same channel.
+        if matches!(self.gui.mode, GuiMode::Draw) && self.gui.show_progress_modal.is_none() {
+            while let Some(msg) = self.get_latest_msg() {
+                match msg {
+                    ProgressMsg::UpdatePreview {
+                        width,
+                        height,
+                        data,
+                    } => {
+                        self.preview_image = image::ImageBuffer::from_vec(width, height, data);
+                    }
+                    ProgressMsg::Cancelled => {
+                        self.gui.process_cancelled.store(false, Ordering::Relaxed);
+                        self.preview_image = None;
+                    }
+                    ProgressMsg::UpdateAssignments(assignments) => {
+                        self.sim.set_assignments(assignments, self.size.0)
+                    }
+                    ProgressMsg::Progress(p) => self.gui.last_progress = p,
+                    ProgressMsg::Done(_) => {}
+                    ProgressMsg::Error(e) => self.gui.show_error(e),
+                }
+            }
         }
 
-        let baseline_zoom = if is_landscape && !compact { 1.4_f32 } else { 1.0_f32 };
+        let screen = ctx.screen_rect();
+        let screen_width = screen.width();
+        // Touch-first layout below 620 points: controls move to a bottom bar within
+        // thumb reach, and every target becomes 44 points tall.
+        let compact = screen_width < 620.0;
+        // Wide enough for the whole toolbar on one row.
+        let wide = screen_width >= 1000.0;
+
+        if self.gui.theme_compact != Some(compact) {
+            install_theme(ctx, compact);
+            self.gui.theme_compact = Some(compact);
+        }
+
+        let bar_frame = |top: bool| {
+            let (x, y) = if compact { (12, 10) } else { (16, 12) };
+            egui::Frame::new().fill(BG).inner_margin(egui::Margin {
+                left: x,
+                right: x,
+                top: y,
+                // A little extra under the bottom bar for the phone's home indicator.
+                bottom: if top { y } else { y + 6 },
+            })
+        };
+
+        let busy = self.gui.configuring_generation.is_some()
+            || self.gui.show_progress_modal.is_some();
 
         egui::TopBottomPanel::top("top")
-            .frame(
-                egui::Frame::default()
-                    .inner_margin(egui::Margin {
-                        left: 8,
-                        right: 8,
-                        top: 8,
-                        bottom: 10,
-                    })
-                    .fill(ctx.style().visuals.panel_fill),
-            )
+            .frame(bar_frame(true))
             .show(ctx, |ui| {
-            ui.ctx().set_zoom_factor(baseline_zoom);
-            // Every branch below builds its own rows, so the panel is always top-down.
-            // A horizontal outer layout here put the title and the controls on one line
-            // and pushed the rest out of the panel.
-            ui.scope(|ui| {
-                ui.set_width(ui.available_width());
-                    if !compact {
+                ui.add_enabled_ui(!busy, |ui| match self.gui.mode {
+                    GuiMode::Draw => {
                         ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new("jokowify")
-                                    .heading()
-                                    .color(egui::Color32::from_rgb(236, 238, 242)),
-                            );
+                            if tool_button(ui, Some(Icon::Back), "back", Kind::Ghost, false, 0.0)
+                                .on_hover_text("back to the transformations")
+                                .clicked()
+                            {
+                                self.leave_draw_mode(device, &rs.queue);
+                            }
+                            ui.add_space(4.0);
+                            if tool_button(ui, Some(Icon::Undo), "undo", Kind::Secondary, false, 0.0)
+                                .on_hover_text("undo the last stroke")
+                                .clicked()
+                            {
+                                self.undo_stroke(device, &rs.queue);
+                            }
+                            if tool_button(
+                                ui,
+                                Some(Icon::Clear),
+                                "clear",
+                                Kind::Secondary,
+                                false,
+                                0.0,
+                            )
+                            .on_hover_text("start over with a blank canvas")
+                            .clicked()
+                            {
+                                self.undo_stack.clear();
+                                self.init_canvas(device, &rs.queue);
+                            }
+                            if !compact {
+                                ui.add_space(16.0);
+                                self.ui_color_palette(ui, 34.0);
+                                if wide {
+                                    ui.add_space(8.0);
+                                    ui.label(muted("keys 1–6 pick a colour. white erases."));
+                                }
+                            }
+                        });
+                    }
+
+                    GuiMode::Transform if compact => {
+                        ui.horizontal(|ui| {
+                            wordmark(ui);
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let (tag, color) = match self.gui.mode {
-                                        GuiMode::Transform => ("TRANSFORM", MUTED),
-                                        GuiMode::Draw => ("DRAW", ACCENT),
-                                    };
-                                    egui::Frame::new()
-                                        .fill(color.gamma_multiply(0.16))
-                                        .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.55)))
-                                        .corner_radius(6)
-                                        .inner_margin(egui::Margin::symmetric(8, 3))
-                                        .show(ui, |ui| {
-                                            ui.label(
-                                                egui::RichText::new(tag)
-                                                    .size(11.0)
-                                                    .color(color)
-                                                    .strong(),
-                                            );
-                                        });
+                                    if tool_button(
+                                        ui,
+                                        Some(Icon::Pencil),
+                                        "",
+                                        Kind::Ghost,
+                                        false,
+                                        0.0,
+                                    )
+                                    .on_hover_text("drawing mode")
+                                    .clicked()
+                                    {
+                                        self.enter_draw_mode(device, &rs.queue);
+                                    }
+                                    ui.hyperlink_to(muted("source"), SOURCE_URL);
                                 },
                             );
                         });
-                        ui.add_space(4.0);
+                        ui.add_space(2.0);
+                        let w = ui.available_width();
+                        self.ui_new_image_button(ui, w);
                     }
-                    match self.gui.mode {
-                        GuiMode::Draw => {
-                            ui.horizontal(|ui| {
-                                if ui.button("reset").clicked() {
-                                    self.init_canvas(device, &rs.queue);
-                                }
-                                if ui.button("undo").on_hover_text("undo last stroke").clicked() {
-                                    self.undo_stroke(device, &rs.queue);
-                                }
-                                if ui
-                                    .add(egui::Button::new(egui::RichText::new("🏠")))
-                                    .on_hover_text("transform mode")
-                                    .clicked()
-                                {
-                                    self.gui.mode = GuiMode::Transform;
-                                    self.change_sim(device, &rs.queue, self.gui.presets[0].clone(), 0);
-                                }
-                            });
 
-                            #[cfg(target_arch = "wasm32")]
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 5.0;
-                                self.ui_color_palette(ui);
-                            });
-
-                            while let Some(msg) = self.get_latest_msg() {
-                                match msg {
-                                    ProgressMsg::UpdatePreview {
-                                        width,
-                                        height,
-                                        data,
-                                    } => {
-                                        let image =
-                                            image::ImageBuffer::from_vec(width, height, data);
-                                        self.preview_image = image;
-                                    }
-                                    ProgressMsg::Cancelled => {
-                                        self.gui.process_cancelled.store(false, Ordering::Relaxed);
-                                        self.preview_image = None;
-
-                                        ui.close();
-                                    }
-                                    ProgressMsg::UpdateAssignments(assignments) => {
-                                        self.sim.set_assignments(assignments, self.size.0)
-                                    }
-                                    ProgressMsg::Progress(p) => self.gui.last_progress = p,
-                                    ProgressMsg::Done(_) => {}
-                                    ProgressMsg::Error(e) => self.gui.show_error(e),
-                                }
+                    GuiMode::Transform => {
+                        ui.horizontal(|ui| {
+                            wordmark(ui);
+                            if wide {
+                                ui.add_space(24.0);
+                                self.ui_playback_controls(ui, device, &rs.queue, false);
                             }
-                        }
-
-                        GuiMode::Transform => {
-                            if compact {
-                                let w = ui.available_width();
-                                self.ui_new_image_button(ui, Some(w));
-                                ui.add_space(2.0);
-                                ui.horizontal(|ui| {
-                                    let play_w = (ui.available_width() - 100.0).max(70.0);
-                                    let play = egui::Button::new("▶ play")
-                                        .min_size(egui::vec2(play_w, 38.0));
-                                    if ui.add(play).clicked() {
-                                        self.gui.animate = true;
-                                        self.sim.prepare_play(&mut self.seeds, self.reverse);
-                                    }
-                                    self.ui_draw_button(ui, device, &rs.queue);
-                                });
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().button_padding = egui::vec2(7.0, 6.0);
-                                    // Dropdown, but the popup is anchored to the button so it
-                                    // cannot land off-screen the way a wide combo could.
-                                    let name = self.sim.name();
-                                    let label = if name.chars().count() > 8 {
-                                        let short: String = name.chars().take(7).collect();
-                                        format!("{}…", short)
-                                    } else {
-                                        name
-                                    };
-                                    let mut picked: Option<usize> = None;
-                                    ui.menu_button(egui::RichText::new(label).size(10.5), |ui| {
-                                        for (i, p) in self.gui.presets.clone().iter().enumerate() {
-                                            if ui
-                                                .selectable_label(
-                                                    i == self.gui.current_preset,
-                                                    &p.inner.name,
-                                                )
-                                                .clicked()
-                                            {
-                                                picked = Some(i);
-                                                ui.close();
-                                            }
-                                        }
-                                    });
-                                    if let Some(i) = picked {
-                                        let preset = self.gui.presets[i].clone();
-                                        self.change_sim(device, &rs.queue, preset, i);
-                                        self.gui.current_preset = i;
-                                        self.gui.animate = true;
-                                    }
-
-                                    let rev = egui::Button::new(
-                                        egui::RichText::new("reverse").size(10.0),
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.hyperlink_to(muted("source"), SOURCE_URL);
+                                    ui.add_space(8.0);
+                                    self.ui_new_image_button(ui, 0.0);
+                                    if tool_button(
+                                        ui,
+                                        Some(Icon::Pencil),
+                                        "draw",
+                                        Kind::Secondary,
+                                        false,
+                                        0.0,
                                     )
-                                    .fill(if self.reverse {
-                                        ACCENT.gamma_multiply(0.25)
-                                    } else {
-                                        SURFACE_HI
-                                    });
-                                    if ui
-                                        .add_sized([48.0, 32.0], rev)
-                                        .on_hover_text("reverse gif")
-                                        .clicked()
+                                    .on_hover_text("drawing mode")
+                                    .clicked()
                                     {
-                                        self.reverse = !self.reverse;
-                                        self.gui.animate = true;
-                                        self.reset_sim(device, &rs.queue);
+                                        self.enter_draw_mode(device, &rs.queue);
                                     }
-                                    if ui
-                                        .add_sized(
-                                            [28.0, 32.0],
-                                            egui::Button::new(egui::RichText::new("gif").size(10.0)),
-                                        )
-                                        .on_hover_text("save gif")
-                                        .clicked()
-                                    {
-                                        self.start_gif_recording(device, &rs.queue);
-                                    }
-                                });
-                            } else {
-                                ui.horizontal_wrapped(|ui| {
-                                    self.ui_new_image_button(ui, None);
-                                    if ui.add(egui::Button::new("play transformation")).clicked() {
-                                        self.gui.animate = true;
-                                        self.sim.prepare_play(&mut self.seeds, self.reverse);
-                                    }
-                                    if ui
-                                        .add(egui::Checkbox::new(&mut self.reverse, "reverse"))
-                                        .changed()
-                                    {
-                                        self.gui.animate = true;
-                                        self.reset_sim(device, &rs.queue);
-                                    }
-                                    ui.separator();
-                                    self.ui_save_gif_button(ui, device, &rs.queue);
-                                    ui.separator();
-                                    self.ui_preset_combo(ui, device, &rs.queue, compact);
-                                    ui.separator();
-                                    self.ui_draw_button(ui, device, &rs.queue);
-                                });
-                            }
+                                },
+                            );
+                        });
+                        if !wide {
+                            ui.add_space(2.0);
+                            ui.horizontal(|ui| {
+                                self.ui_playback_controls(ui, device, &rs.queue, false);
+                            });
                         }
                     }
-                }
-            );
-        });
-        if self.gui.configuring_generation.is_some() {
-            let dialog_w = (screen_width * 0.92).min(420.0);
-            Window::new("jokowification settings")
-                .default_width(dialog_w)
-                .max_width(dialog_w)
-                .resizable(false)
-                .collapsible(false)
-                .movable(false)
-                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-                .frame(
-                    egui::Frame::window(&ctx.style())
-                        .inner_margin(egui::Margin::same(14))
-                        .fill(SURFACE),
-                )
+                });
+            });
+
+        if compact {
+            egui::TopBottomPanel::bottom("bottom")
+                .frame(bar_frame(false))
                 .show(ctx, |ui| {
-                    //ctx.set_zoom_factor((screen_width / 400.0).max(1.0) * baseline_zoom);
-                    // ui.set_width((screen_width * 0.9).min(400.0));
-                    // ui.set_max_height(500.0);
-                    let max_w = ui.available_width();
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(max_w, 0.0),
-                        egui::Layout::top_down(egui::Align::Center),
-                        |ui| {
-                            ui.set_max_width(max_w);
-                            // ui.add(egui::Label::new(
-                            //     egui::RichText::new("jokowification settings")
-                            //         .heading()
-                            //         .strong(),
-                            // ));
-                            // ui.separator();
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(max_w, 0.0),
-                                egui::Layout::left_to_right(egui::Align::Center)
-                                    .with_main_wrap(true),
-                                |ui| {
-                                    ui.label("name:");
-                                    if let Some((_, settings, _)) =
-                                        self.gui.configuring_generation.as_mut()
-                                    {
-                                        ui.text_edit_singleline(&mut settings.name);
-                                    }
-                                },
-                            );
-
-                            ui.separator();
-
-                            let mut change_source = false;
-                            let mut change_target = false;
-
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(max_w, 0.0),
-                                egui::Layout::left_to_right(egui::Align::Center)
-                                    .with_main_wrap(true)
-                                    .with_main_justify(true),
-                                |ui| {
-                                    ui.set_max_width(max_w);
-                                    if let Some((source_img, settings, cache)) =
-                                        self.gui.configuring_generation.as_mut()
-                                    {
-                                        change_source = image_crop_gui(
-                                            "source",
-                                            ui,
-                                            source_img,
-                                            &mut settings.source_crop_scale,
-                                            &mut cache.source_preview,
-                                        );
-                                        if is_landscape {
-                                            // ./arrow-right.svg
-                                            ui.vertical(|ui| {
-                                                image_overlap_preview(
-                                                    "overlap preview",
-                                                    ui,
-                                                    settings,
-                                                    cache,
-                                                    source_img,
-                                                    &settings.get_raw_target(),
-                                                    0.5,
-                                                );
-
-                                                ui.add(
-                                                    egui::Image::new(egui::include_image!(
-                                                        "./arrow-right.svg"
-                                                    ))
-                                                    .max_size(egui::vec2(50.0, 50.0)),
-                                                );
-                                            });
-                                        }
-
-                                        change_target = image_crop_gui(
-                                            "target",
-                                            ui,
-                                            &settings.get_raw_target(),
-                                            &mut settings.target_crop_scale,
-                                            &mut cache.target_preview,
-                                        );
-                                    }
-                                },
-                            );
-
-                            if change_source {
-                                prompt_image(
-                                    "choose image to jokowify",
-                                    self,
-                                    |_, mut img: SourceImg, app: &mut JokowifyApp| {
-                                        img = ensure_reasonable_size(img);
-                                        if let Some((src, _, cache)) =
-                                            &mut app.gui.configuring_generation
-                                        {
-                                            *src = img;
-                                            cache.source_preview = None;
-                                        }
-                                    },
-                                );
-                            } else if change_target {
-                                prompt_image(
-                                    "choose custom target image",
-                                    self,
-                                    |_, mut img: SourceImg, app: &mut JokowifyApp| {
-                                        img = ensure_reasonable_size(img);
-                                        if let Some((_, settings, cache)) =
-                                            &mut app.gui.configuring_generation
-                                        {
-                                            settings.set_raw_target(img);
-                                            cache.target_preview = None;
-                                        }
-                                    },
-                                );
+                    ui.add_enabled_ui(!busy, |ui| {
+                        ui.horizontal(|ui| match self.gui.mode {
+                            GuiMode::Transform => {
+                                self.ui_playback_controls(ui, device, &rs.queue, true);
                             }
-
-                            ui.separator();
-
-                            if let Some((_img, settings, _)) =
-                                self.gui.configuring_generation.as_mut()
-                            {
-                                egui::CollapsingHeader::new("advanced settings")
-                                    .default_open(false)
-                                    .show(ui, |ui| {
-                                        ui.allocate_ui_with_layout(
-                                            egui::vec2(max_w, 0.0),
-                                            egui::Layout::top_down(egui::Align::Min),
-                                            |ui| {
-                                                let slider_w = ui.available_width().min(260.0);
-                                                ui.add_sized(
-                                                    [slider_w, 20.0],
-                                                    egui::Slider::new(
-                                                        &mut settings.sidelen,
-                                                        64..=256,
-                                                    )
-                                                    .text("resolution"),
-                                                );
-
-                                                let slider_w = ui.available_width().min(260.0);
-                                                ui.add_sized(
-                                                    [slider_w, 20.0],
-                                                    egui::Slider::new(
-                                                        &mut settings.proximity_importance,
-                                                        0..=50,
-                                                    )
-                                                    .text("proximity importance"),
-                                                );
-
-                                                let mut algorithm = match settings.algorithm {
-                                                    calculate::util::Algorithm::Optimal => {
-                                                        "optimal algorithm"
-                                                    }
-                                                    calculate::util::Algorithm::Genetic => {
-                                                        "fast algorithm"
-                                                    }
-                                                };
-
-                                                egui::ComboBox::from_id_salt("algorithm_select")
-                                                    .selected_text(algorithm)
-                                                    .show_ui(ui, |ui| {
-                                                        if ui.button("optimal algorithm").clicked()
-                                                        {
-                                                            algorithm = "optimal algorithm";
-                                                            settings.algorithm =
-                                                                calculate::util::Algorithm::Optimal;
-                                                        }
-                                                        if ui.button("fast algorithm").clicked() {
-                                                            algorithm = "fast algorithm";
-                                                            settings.algorithm =
-                                                                calculate::util::Algorithm::Genetic;
-                                                        }
-                                                    });
-                                            },
-                                        );
-                                    });
+                            GuiMode::Draw => {
+                                let n = PALETTE.len() as f32;
+                                let gap = ui.spacing().item_spacing.x;
+                                let side = ((ui.available_width() - gap * (n - 1.0)) / n)
+                                    .clamp(30.0, 52.0);
+                                self.ui_color_palette(ui, side);
                             }
-                            ui.separator();
-                            ui.horizontal_wrapped(|ui| {
-                                if ui
-                                    .add(
-                                        egui::Button::new(
-                                            egui::RichText::new("start!")
-                                                .color(egui::Color32::from_rgb(24, 18, 8))
-                                                .strong(),
-                                        )
-                                        .fill(ACCENT)
-                                        .min_size(egui::vec2(96.0, 36.0)),
-                                    )
-                                    .clicked()
-                                {
-                                    if let Some((img, mut settings, _)) =
-                                        self.gui.configuring_generation.take()
-                                    {
-                                        self.gui.show_progress_modal(settings.id);
-                                        self.gui.saved_config =
-                                            Some((img.clone(), settings.clone()));
-                                        //self.gui.currently_processing = Some(path.clone());
-                                        //self.change_sim(device, path.clone(), false);
-
-                                        // adjust for consistency across resolutions
-                                        settings.proximity_importance =
-                                            (settings.proximity_importance as f32
-                                                / (settings.sidelen as f32 / 128.0))
-                                                as i64;
-
-                                        self.gui
-                                            .process_cancelled
-                                            .store(false, std::sync::atomic::Ordering::Relaxed);
-
-                                        let unprocessed = UnprocessedPreset {
-                                            name: settings.name.clone(),
-                                            width: img.width(),
-                                            height: img.height(),
-                                            source_img: img.into_raw(),
-                                        };
-
-                                        self.resize_textures(
-                                            device,
-                                            (settings.sidelen, settings.sidelen),
-                                            false,
-                                        );
-
-                                        #[cfg(target_arch = "wasm32")]
-                                        {
-                                            self.start_job(unprocessed, settings);
-                                        }
-
-                                        #[cfg(not(target_arch = "wasm32"))]
-                                        {
-                                            std::thread::spawn({
-                                                let tx = self.progress_tx.clone();
-                                                let cancelled = self.gui.process_cancelled.clone();
-                                                move || {
-                                                    let result = calculate::process(
-                                                        unprocessed,
-                                                        settings,
-                                                        &mut tx.clone(),
-                                                        cancelled,
-                                                    );
-                                                    if let Err(err) = result {
-                                                        tx.send(ProgressMsg::Error(
-                                                            err.to_string(),
-                                                        ))
-                                                        .ok();
-                                                    }
-                                                }
-                                            });
-                                        }
-                                    }
-                                }
-                                if ui.button("cancel").clicked() {
-                                    self.gui.configuring_generation = None;
-                                    #[cfg(target_arch = "wasm32")]
-                                    show_icons();
-                                }
-                            });
-                        },
-                    );
+                        });
+                    });
                 });
         }
 
-        if let Some(progress_id) = self.gui.show_progress_modal {
-            Window::new(progress_id.to_string())
-                .title_bar(false)
-                .collapsible(false)
-                .movable(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_BOTTOM, (0.0, 0.0))
-                .show(ctx, |ui| {
-                    let processing_label_message = "processing...";
-                    ui.vertical(|ui| {
-                        ui.set_min_width(ui.available_width().min(400.0));
-                        while let Some(msg) = self.get_latest_msg() {
-                            match msg {
-                                ProgressMsg::Done(new_preset) => {
-                                    self.preview_image = None;
-                                    self.resize_textures(
-                                        device,
-                                        (DEFAULT_RESOLUTION, DEFAULT_RESOLUTION),
-                                        false,
-                                    );
-                                    //self.gui.presets = get_presets();
-                                    self.gui.presets.push(new_preset.clone());
-                                    self.change_sim(
-                                        device,
-                                        &rs.queue,
-                                        new_preset,
-                                        self.gui.presets.len() - 1,
-                                    );
-                                    self.gui.animate = true;
-                                    self.gui.has_jokowified_once = true;
-                                    self.gui.hide_progress_modal();
-                                    ui.close();
-                                    break;
-                                }
-                                ProgressMsg::Progress(p) => {
-                                    self.gui.last_progress = p;
-                                }
-                                ProgressMsg::Error(err) => {
-                                    ui.label(format!("error: {}", err));
-                                    if ui.button("close").clicked() {
-                                        ui.close();
-                                    }
-                                }
-                                ProgressMsg::UpdatePreview {
-                                    width,
-                                    height,
-                                    data,
-                                } => {
-                                    let image = image::ImageBuffer::from_vec(width, height, data);
-                                    self.preview_image = image;
-                                }
-                                ProgressMsg::Cancelled => {
-                                    self.preview_image = None;
-                                    self.resize_textures(
-                                        device,
-                                        (DEFAULT_RESOLUTION, DEFAULT_RESOLUTION),
-                                        false,
-                                    );
-                                    self.gui.hide_progress_modal();
-                                    ui.close();
-                                }
-                                ProgressMsg::UpdateAssignments(assignments) => {
-                                    self.sim.set_assignments(assignments, self.size.0)
-                                }
-                            }
-                        }
+        self.ui_generation_dialog(ctx, device, screen);
+        self.ui_progress(ctx, device, &rs.queue, screen_width);
 
-                        if self.gui.process_cancelled.load(Ordering::Relaxed) {
-                            ui.label("cancelling...");
-                        } else if self.gui.last_progress == 0.0 {
-                            ui.label("preparing...");
-                        } else {
-                            ui.label(processing_label_message);
-                        }
-                        ui.add(egui::ProgressBar::new(self.gui.last_progress).show_percentage());
-
-                        ui.horizontal(|ui| {
-                            if ui.button("cancel").clicked() {
-                                #[cfg(target_arch = "wasm32")]
-                                {
-                                    if let Some(w) = &self.worker {
-                                        w.terminate();
-                                    }
-                                    self.worker = None;
-                                    self.preview_image = None;
-                                    self.resize_textures(
-                                        device,
-                                        (DEFAULT_RESOLUTION, DEFAULT_RESOLUTION),
-                                        false,
-                                    );
-                                    self.gui.hide_progress_modal();
-                                    ui.close();
-                                }
-                                self.gui.process_cancelled.store(true, Ordering::Relaxed);
-                                self.gui.last_progress = 0.0;
-                            }
-                        })
-                    });
-                });
-        } else if !self.gif_recorder.not_recording() {
+        if self.gui.show_progress_modal.is_none() && !self.gif_recorder.not_recording() {
             Modal::new(format!("recording_progress_{}", self.gif_recorder.id).into()).show(
                 ctx,
                 |ui| {
+                    ui.set_width((screen_width - 48.0).clamp(220.0, 320.0));
                     match self.gif_recorder.status.clone() {
                         GifStatus::Recording => {
-                            ui.label("recording gif...");
-                            if ui.button("cancel").clicked() {
+                            ui.label(RichText::new("recording gif").strong());
+                            ui.label(muted(format!(
+                                "frame {} · keep this tab open",
+                                self.gif_recorder.frame_count
+                            )));
+                            ui.add_space(6.0);
+                            if tool_button(ui, None, "cancel", Kind::Secondary, false, 0.0)
+                                .clicked()
+                            {
                                 self.stop_recording_gif(device, &rs.queue);
                                 self.gui.animate = false;
                             }
                         }
 
                         GifStatus::Error(err) => {
-                            ui.label(format!("Error: {}", err));
-                            ui.horizontal(|ui| {
-                                if ui.button("close").clicked() {
-                                    self.stop_recording_gif(device, &rs.queue);
-                                }
-                            });
+                            ui.label(RichText::new("the gif could not be made").strong());
+                            ui.label(muted(err));
+                            ui.add_space(6.0);
+                            if tool_button(ui, None, "close", Kind::Secondary, false, 0.0)
+                                .clicked()
+                            {
+                                self.stop_recording_gif(device, &rs.queue);
+                            }
                         }
                         #[cfg(not(target_arch = "wasm32"))]
                         GifStatus::Complete(path) => {
-                            ui.label("gif saved!");
+                            ui.label(RichText::new("gif saved").strong());
+                            ui.label(muted(path.display().to_string()));
+                            ui.add_space(6.0);
                             ui.horizontal(|ui| {
-                                if ui.button("open file").clicked() {
+                                if tool_button(ui, None, "show file", Kind::Secondary, false, 0.0)
+                                    .clicked()
+                                {
                                     opener::reveal(path).ok();
                                 }
-                                if ui.button("close").clicked() {
+                                if tool_button(ui, None, "close", Kind::Ghost, false, 0.0)
+                                    .clicked()
+                                {
                                     self.stop_recording_gif(device, &rs.queue);
                                 }
                             });
                         }
-                        #[cfg(target_arch = "wasm32")]
-                        GifStatus::Complete => {
-                            // save opens dialog automatically
-                            self.stop_recording_gif(device, &rs.queue);
-                        }
-                        GifStatus::None => unreachable!(),
+                        GifStatus::None => {}
                     }
                 },
             );
         }
-        if let Some(err) = &self.gui.error_message {
+
+        if let Some(err) = self.gui.error_message.clone() {
             let mut close = false;
-            Window::new("error")
+            Window::new("error_dialog")
+                .title_bar(false)
                 .collapsible(false)
-                .movable(true)
+                .movable(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
-                    ui.label(err);
-                    if ui.button("close").clicked() {
+                    ui.set_width((screen_width - 60.0).clamp(220.0, 360.0));
+                    ui.label(RichText::new("something went wrong").strong());
+                    ui.label(muted(err));
+                    ui.add_space(8.0);
+                    if tool_button(ui, None, "close", Kind::Secondary, false, 0.0).clicked() {
                         close = true;
                     }
                 });
@@ -1199,8 +873,13 @@ impl App for JokowifyApp {
                 self.gui.hide_error();
             }
         }
+
         egui::CentralPanel::default()
-            .frame(egui::Frame::new())
+            .frame(
+                egui::Frame::new()
+                    .fill(CANVAS_BG)
+                    .inner_margin(if compact { 10 } else { 20 }),
+            )
             .show(ctx, |ui| {
                 ui.with_layout(
                     egui::Layout::centered_and_justified(egui::Direction::TopDown),
@@ -1221,211 +900,707 @@ impl App for JokowifyApp {
                                 if self.gui.animate {
                                     ctx.request_repaint();
                                 }
+                                let outer = image.rect;
+                                let side = outer.width().min(outer.height());
+                                let square = egui::Rect::from_center_size(
+                                    outer.center(),
+                                    egui::vec2(side, side),
+                                );
                                 // The blank canvas is white on white; outline it.
                                 ui.painter().rect_stroke(
-                                    image.rect,
+                                    square,
                                     0.0,
-                                    egui::Stroke::new(1.0, Color32::from_gray(140)),
+                                    Stroke::new(1.0, HAIRLINE),
                                     egui::StrokeKind::Outside,
                                 );
                                 // Interact with the image widget itself: it owns the exact rect
                                 // and, unlike raw pointer state, it works for touch drags.
-                                self.handle_drawing(ctx, device, &rs.queue, &image);
+                                if !busy {
+                                    self.handle_drawing(ctx, device, &rs.queue, &image);
+                                }
 
                                 // Brush preview: on touch there is no cursor, and it makes
                                 // an offset between finger and canvas immediately visible.
                                 if let Some(pos) = ui.ctx().pointer_latest_pos() {
-                                    let outer = image.rect;
-                                    let side = outer.width().min(outer.height());
-                                    let square = egui::Rect::from_center_size(
-                                        outer.center(),
-                                        egui::vec2(side, side),
-                                    );
                                     if square.contains(pos) {
                                         let brush = 30.0 / self.size.0 as f32 * square.width();
                                         ui.painter().circle_stroke(
                                             pos,
                                             brush,
-                                            egui::Stroke::new(1.5, egui::Color32::from_gray(110)),
+                                            Stroke::new(1.5, Color32::from_gray(110)),
                                         );
                                     }
                                 }
                             }
                         } else {
-                            ui.colored_label(Color32::LIGHT_RED, "Texture not ready");
+                            ui.label(muted("loading…"));
                         }
                     },
                 );
             });
-        #[cfg(not(target_arch = "wasm32"))]
-        if matches!(self.gui.mode, GuiMode::Draw) {
-            let number_keys = [
+
+        // Number keys pick a colour while drawing.
+        if matches!(self.gui.mode, GuiMode::Draw) && !busy {
+            let keys = [
                 egui::Key::Num1,
                 egui::Key::Num2,
                 egui::Key::Num3,
                 egui::Key::Num4,
                 egui::Key::Num5,
+                egui::Key::Num6,
             ];
-
-            // DBECEE,383232, 6B5E57,D49976
-
-            let colors = [
-                ("black", 0x000000),
-                ("a", 0x86d9e3),
-                ("b", 0x383232),
-                ("c", 0xD49976),
-                ("d", 0x793025),
-            ];
-
-            for (idx, (_name, color)) in colors.iter().enumerate() {
-                if ctx.input(|i| i.key_pressed(number_keys[idx])) {
-                    let hex = *color;
-                    let r = ((hex >> 16) & 0xFF) as f32 / 255.0;
-                    let g = ((hex >> 8) & 0xFF) as f32 / 255.0;
-                    let b = (hex & 0xFF) as f32 / 255.0;
-                    let a = 0.5;
-
-                    self.gui.drawing_color = [r, g, b, a];
+            for (key, (hex, _)) in keys.iter().zip(PALETTE.iter()) {
+                if ctx.input(|i| i.key_pressed(*key)) {
+                    self.set_drawing_color(*hex);
                 }
             }
-            // show selected drawing color
-            egui::Area::new("drawing_color".into())
-                .anchor(egui::Align2::LEFT_TOP, egui::vec2(10.0, 30.0))
-                .show(ctx, |ui| {
-                    let rect_size = 30.0;
-                    let (rect, _resp) = ui.allocate_exact_size(
-                        egui::vec2(rect_size, rect_size),
-                        egui::Sense::hover(),
-                    );
-                    let color = egui::Color32::from_rgba_unmultiplied(
-                        (self.gui.drawing_color[0] * 255.0) as u8,
-                        (self.gui.drawing_color[1] * 255.0) as u8,
-                        (self.gui.drawing_color[2] * 255.0) as u8,
-                        255,
-                    );
-                    ui.painter().rect_filled(rect, 15.0, color);
-                    if ui.is_rect_visible(rect) {
-                        ui.painter().rect_stroke(
-                            rect,
-                            15.0,
-                            (2.0, egui::Color32::WHITE),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-
-                    // Keep the picker visible while hovering either the main swatch or the picker area.
-                    let spacing = 10.0;
-                    let btn_size = rect_size / 2.0;
-                    let gap = 4.0;
-
-                    // Layout picker row next to the swatch, vertically centered.
-                    let n_buttons = colors.len() as f32;
-                    let picker_width = n_buttons * btn_size + (n_buttons - 1.0).max(0.0) * gap;
-                    let picker_min =
-                        rect.min + egui::vec2(rect_size + spacing, (rect_size - btn_size) * 0.5);
-                    let picker_rect = egui::Rect::from_min_size(
-                        rect.min,
-                        egui::vec2(picker_width + rect_size + spacing, rect_size),
-                    );
-
-                    // Decide visibility purely from pointer position to avoid z-order flicker.
-                    let pointer_pos = ctx.input(|i| i.pointer.hover_pos());
-                    let show_picker = ui.is_rect_visible(rect)
-                        && pointer_pos.is_some_and(|p| rect.contains(p) || picker_rect.contains(p));
-
-                    // Global visibility animation driver
-                    let base_t = ui
-                        .ctx()
-                        .animate_bool(egui::Id::new("color_picker_visible"), show_picker);
-
-                    // Helpers
-                    let saturate = |x: f32| x.clamp(0.0, 1.0);
-                    let smoothstep = |x: f32| {
-                        let x = saturate(x);
-                        x * x * (3.0 - 2.0 * x)
-                    };
-
-                    // Start position = centered under the main swatch so buttons "emerge" from it
-                    let start_pos = egui::pos2(
-                        rect.min.x + (rect_size - btn_size) * 0.5,
-                        rect.min.y + (rect_size - btn_size) * 0.5,
-                    );
-
-                    // Per-button stagger
-                    let per_btn_delay = 0.08_f32;
-                    // Ensure the last button still reaches t=1 when base_t=1
-                    let total_stagger = (n_buttons - 1.0).max(0.0) * per_btn_delay;
-                    let denom = (1.0 - total_stagger).max(1e-6);
-
-                    for (idx, (_name, hex)) in colors.iter().enumerate() {
-                        let rgba = {
-                            let r = ((hex >> 16) & 0xFF) as f32 / 255.0;
-                            let g = ((hex >> 8) & 0xFF) as f32 / 255.0;
-                            let b = (hex & 0xFF) as f32 / 255.0;
-                            let a = DRAWING_ALPHA;
-                            [r, g, b, a]
-                        };
-                        let i = idx as f32;
-
-                        // Staggered progress for each button; normalized so the last also reaches 1.0
-                        let raw = (base_t - per_btn_delay * i) / denom;
-                        let t_i = smoothstep(raw);
-
-                        // Only draw while animating or visible to avoid early reveal
-                        if t_i <= 0.001 {
-                            continue;
-                        }
-
-                        // Target position to the right of the swatch
-                        let end_pos = egui::pos2(picker_min.x + i * (btn_size + gap), picker_min.y);
-
-                        // Interpolate from under the swatch to the target
-                        let pos = egui::pos2(
-                            egui::lerp(start_pos.x..=end_pos.x, t_i),
-                            egui::lerp(start_pos.y..=end_pos.y, t_i),
-                        );
-
-                        egui::Area::new(egui::Id::new(format!("color_picker_btn_{idx}")))
-                            .fixed_pos(pos)
-                            .show(ctx, |ui| {
-                                let (btn_rect, btn_resp) = ui.allocate_exact_size(
-                                    egui::vec2(btn_size, btn_size),
-                                    egui::Sense::click(),
-                                );
-
-                                // Fade with the slide
-                                let a = (255.0 * t_i) as u8;
-                                let color32 = egui::Color32::from_rgba_unmultiplied(
-                                    (rgba[0] * 255.0) as u8,
-                                    (rgba[1] * 255.0) as u8,
-                                    (rgba[2] * 255.0) as u8,
-                                    a,
-                                );
-
-                                ui.painter().rect_filled(btn_rect, 15.0 / 2.0, color32);
-                                if ui.is_rect_visible(btn_rect) {
-                                    ui.painter().rect_stroke(
-                                        btn_rect,
-                                        15.0 / 2.0,
-                                        (
-                                            2.0,
-                                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, a),
-                                        ),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                }
-
-                                if btn_resp.clicked() {
-                                    self.gui.drawing_color = rgba;
-                                }
-                            });
-                    }
-                });
         }
 
         // continuous repaint for animation
         ctx.request_repaint();
         self.frame_count += 1;
+    }
+}
+
+impl JokowifyApp {
+    fn enter_draw_mode(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.gui.mode = GuiMode::Draw;
+        self.undo_stack.clear();
+        self.init_canvas(device, queue);
+    }
+
+    fn leave_draw_mode(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.gui.mode = GuiMode::Transform;
+        // Stops the native refiner thread; it checks this id as it works.
+        self.current_drawing_id.fetch_add(1, Ordering::SeqCst);
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.draw_refiner = None;
+        }
+        self.preview_image = None;
+        self.undo_stack.clear();
+        let i = self.gui.current_preset.min(self.gui.presets.len() - 1);
+        self.change_sim(device, queue, self.gui.presets[i].clone(), i);
+        self.gui.animate = true;
+    }
+
+    fn set_drawing_color(&mut self, hex: u32) {
+        let [r, g, b] = hex_rgb(hex);
+        // White paints over the canvas, which is how erasing works here.
+        let alpha = if hex == 0xFFFFFF { 1.0 } else { DRAWING_ALPHA };
+        self.gui.drawing_color = [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, alpha];
+    }
+
+    /// Preset picker, play, reverse and gif. One row on every layout.
+    fn ui_playback_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        compact: bool,
+    ) {
+        let h = ui.spacing().interact_size.y;
+        let gap = ui.spacing().item_spacing.x;
+        let combo_w = if compact {
+            (ui.available_width() - 3.0 * (h + gap) - 4.0).max(90.0)
+        } else {
+            190.0
+        };
+        self.ui_preset_combo(ui, device, queue, combo_w);
+
+        if !compact {
+            ui.add_space(4.0);
+        }
+        let play = tool_button(
+            ui,
+            Some(Icon::Play),
+            if compact { "" } else { "play" },
+            Kind::Secondary,
+            false,
+            0.0,
+        )
+        .on_hover_text("play the transformation again");
+        if play.clicked() {
+            self.gui.animate = true;
+            self.sim.prepare_play(&mut self.seeds, self.reverse);
+        }
+
+        let rev = tool_button(
+            ui,
+            Some(Icon::Reverse),
+            if compact { "" } else { "reverse" },
+            Kind::Secondary,
+            self.reverse,
+            0.0,
+        )
+        .on_hover_text(if self.reverse {
+            "reverse is on: Jokowi turns back into the original"
+        } else {
+            "play it backwards: Jokowi turns back into the original"
+        });
+        if rev.clicked() {
+            self.reverse = !self.reverse;
+            self.gui.animate = true;
+            self.reset_sim(device, queue);
+        }
+
+        let gif_label = if self.reverse { "save reverse gif" } else { "save gif" };
+        if tool_button(
+            ui,
+            Some(Icon::Download),
+            if compact { "" } else { gif_label },
+            Kind::Secondary,
+            false,
+            0.0,
+        )
+        .on_hover_text(gif_label)
+        .clicked()
+        {
+            self.start_gif_recording(device, queue);
+        }
+    }
+
+    /// The primary action.
+    fn ui_new_image_button(&mut self, ui: &mut egui::Ui, min_width: f32) {
+        let response = tool_button(
+            ui,
+            Some(Icon::Image),
+            "jokowify new image",
+            Kind::Primary,
+            false,
+            min_width,
+        );
+
+        // A tap should not leave a keyboard-focus ring behind.
+        response.surrender_focus();
+
+        if response.clicked() {
+            if let Some((ref img, ref settings)) = self.gui.saved_config {
+                self.gui.configuring_generation = Some((
+                    img.clone(),
+                    settings.clone_with_new_id(),
+                    GuiImageCache::default(),
+                ));
+            } else {
+                prompt_image(
+                    "choose image to jokowify",
+                    self,
+                    |name: String, mut img: SourceImg, app: &mut JokowifyApp| {
+                        img = ensure_reasonable_size(img);
+                        app.gui.configuring_generation = Some((
+                            img,
+                            GenerationSettings::default(Uuid::new_v4(), name),
+                            GuiImageCache::default(),
+                        ));
+                    },
+                );
+            }
+        }
+    }
+
+    fn ui_preset_combo(
+        &mut self,
+        ui: &mut egui::Ui,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: f32,
+    ) {
+        // ~8 points per character at 15 pt, minus the arrow.
+        let max_chars = (((width - 36.0) / 8.0) as usize).max(4);
+        egui::ComboBox::from_id_salt("preset_select")
+            .width(width)
+            .height(360.0)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .selected_text(truncate(&self.sim.name(), max_chars))
+            .show_ui(ui, |ui| {
+                ui.set_min_width(width.max(200.0));
+                let mut to_remove: Option<usize> = None;
+                let mut close_menu = false;
+                // The five bundled presets stay; your own can be removed.
+                let remove_enabled = self.gui.presets.len() > 5;
+                let row_h = ui.spacing().interact_size.y;
+
+                for (i, preset) in self.gui.presets.clone().into_iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let del_w = if remove_enabled { row_h } else { 0.0 };
+                        let spacing = if remove_enabled {
+                            ui.spacing().item_spacing.x
+                        } else {
+                            0.0
+                        };
+                        let preset_w = (ui.available_width() - del_w - spacing).max(0.0);
+
+                        let selected = i == self.gui.current_preset;
+                        let preset_resp = ui.add_sized(
+                            [preset_w, row_h],
+                            egui::Button::selectable(selected, &preset.inner.name),
+                        );
+
+                        if remove_enabled
+                            && tool_button(ui, Some(Icon::Clear), "", Kind::Ghost, false, 0.0)
+                                .on_hover_text("delete this preset")
+                                .clicked()
+                        {
+                            to_remove = Some(i);
+                        } else if preset_resp.clicked() {
+                            self.change_sim(device, queue, preset.clone(), i);
+                            self.gui.animate = true;
+                            self.gui.current_preset = i;
+                            close_menu = true;
+                        }
+                    });
+                }
+
+                if let Some(idx) = to_remove {
+                    let removed_current = idx == self.gui.current_preset;
+                    self.gui.presets.remove(idx);
+                    if removed_current {
+                        let new_index = idx.min(self.gui.presets.len() - 1);
+                        self.change_sim(
+                            device,
+                            queue,
+                            self.gui.presets[new_index].clone(),
+                            new_index,
+                        );
+                        self.gui.current_preset = new_index;
+                    } else if idx < self.gui.current_preset {
+                        self.gui.current_preset -= 1;
+                    }
+                }
+
+                if close_menu {
+                    ui.close();
+                }
+            })
+            .response
+            .on_hover_text("saved transformations");
+    }
+
+    fn start_gif_recording(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.gif_recorder.status = GifStatus::Recording;
+        self.gif_recorder.encoder = None;
+        if let Err(err) = self
+            .gif_recorder
+            .init_encoder(self.colors.read().unwrap().as_ref())
+        {
+            self.gif_recorder.status = GifStatus::Error(err.to_string());
+        } else {
+            self.resize_textures(device, (GIF_RESOLUTION, GIF_RESOLUTION), false);
+            self.reset_sim(device, queue);
+            self.gui.animate = true;
+            for _ in 0..20 {
+                self.sim.update(&mut self.seeds, self.size.0);
+            }
+        }
+    }
+
+    /// Colour swatches for drawing mode. Works for touch: no hover-only picker.
+    fn ui_color_palette(&mut self, ui: &mut egui::Ui, side: f32) {
+        for (i, (hex, name)) in PALETTE.iter().enumerate() {
+            let [r, g, b] = hex_rgb(*hex);
+            let color = Color32::from_rgb(r, g, b);
+            let (rect, resp) =
+                ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
+            let resp = resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(format!("{name} · key {}", i + 1));
+            let c = self.gui.drawing_color;
+            let selected = (c[0] * 255.0).round() as u8 == r
+                && (c[1] * 255.0).round() as u8 == g
+                && (c[2] * 255.0).round() as u8 == b;
+            let radius = (side * 0.5 - 5.0).min(14.0);
+            let p = ui.painter();
+            p.circle_filled(rect.center(), radius, color);
+            // Black and white disappear against the bar and the canvas; edge them.
+            p.circle_stroke(
+                rect.center(),
+                radius,
+                Stroke::new(1.0, Color32::from_white_alpha(40)),
+            );
+            if selected {
+                p.circle_stroke(rect.center(), radius + 3.5, Stroke::new(2.0, ACCENT));
+            } else if resp.hovered() {
+                p.circle_stroke(rect.center(), radius + 3.5, Stroke::new(1.0, MUTED));
+            }
+            if resp.clicked() {
+                self.set_drawing_color(*hex);
+            }
+        }
+    }
+
+    fn ui_generation_dialog(
+        &mut self,
+        ctx: &egui::Context,
+        device: &wgpu::Device,
+        screen: egui::Rect,
+    ) {
+        if self.gui.configuring_generation.is_none() {
+            return;
+        }
+        let margin = 18.0;
+        let dialog_w = (screen.width() - 24.0).clamp(260.0, 600.0);
+        let inner_w = dialog_w - margin * 2.0;
+        let columns = if inner_w >= 500.0 {
+            3
+        } else if inner_w >= 290.0 {
+            2
+        } else {
+            1
+        };
+
+        let mut start = false;
+        let mut cancel = false;
+        let mut change_source = false;
+        let mut change_target = false;
+
+        Window::new("new_image_dialog")
+            .title_bar(false)
+            .resizable(false)
+            .collapsible(false)
+            .movable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .fill(SURFACE)
+                    .inner_margin(egui::Margin::same(margin as i8)),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(inner_w);
+                egui::ScrollArea::vertical()
+                    .max_height(screen.height() * 0.88 - margin * 2.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.set_width(inner_w);
+                        ui.label(RichText::new("new jokowification").size(18.0).strong());
+                        ui.label(muted(
+                            "Both images get cropped to a square. If both are faces, line up the eyes.",
+                        ));
+                        ui.add_space(12.0);
+
+                        let Some((source_img, settings, cache)) =
+                            self.gui.configuring_generation.as_mut()
+                        else {
+                            return;
+                        };
+
+                        ui.label(muted("name"));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut settings.name)
+                                .desired_width(f32::INFINITY)
+                                .margin(egui::vec2(10.0, 8.0)),
+                        );
+                        ui.add_space(14.0);
+
+                        let target = settings.get_raw_target();
+                        let source_img: &SourceImg = source_img;
+                        let mut draw_source =
+                            |ui: &mut egui::Ui, s: &mut GenerationSettings, c: &mut GuiImageCache| {
+                                change_source |= image_crop_gui(
+                                    "your image",
+                                    "source",
+                                    ui,
+                                    source_img,
+                                    &mut s.source_crop_scale,
+                                    &mut c.source_preview,
+                                    &mut c.overlap_preview,
+                                );
+                            };
+                        let mut draw_target =
+                            |ui: &mut egui::Ui, s: &mut GenerationSettings, c: &mut GuiImageCache| {
+                                change_target |= image_crop_gui(
+                                    "target",
+                                    "target",
+                                    ui,
+                                    &target,
+                                    &mut s.target_crop_scale,
+                                    &mut c.target_preview,
+                                    &mut c.overlap_preview,
+                                );
+                            };
+
+                        match columns {
+                            3 => {
+                                ui.columns(3, |cols| {
+                                    draw_source(&mut cols[0], settings, cache);
+                                    draw_target(&mut cols[2], settings, cache);
+                                    // After both crops, so it never shows last frame's crop.
+                                    cols[1].vertical_centered(|ui| {
+                                        ui.add_space(52.0);
+                                        image_overlap_preview(
+                                            ui, settings, cache, source_img, &target,
+                                        );
+                                        ui.label(muted("both, overlaid"));
+                                    });
+                                });
+                            }
+                            2 => {
+                                ui.columns(2, |cols| {
+                                    draw_source(&mut cols[0], settings, cache);
+                                    draw_target(&mut cols[1], settings, cache);
+                                });
+                            }
+                            _ => {
+                                draw_source(ui, settings, cache);
+                                ui.add_space(10.0);
+                                draw_target(ui, settings, cache);
+                            }
+                        }
+
+                        ui.add_space(10.0);
+                        egui::CollapsingHeader::new(RichText::new("advanced").color(TEXT_SOFT))
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                ui.spacing_mut().slider_width =
+                                    (ui.available_width() - 160.0).clamp(80.0, 260.0);
+                                ui.add(
+                                    egui::Slider::new(&mut settings.sidelen, 64..=256)
+                                        .text("resolution"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.proximity_importance, 0..=50)
+                                        .text("proximity importance"),
+                                );
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    ui.label("algorithm");
+                                    ui.selectable_value(
+                                        &mut settings.algorithm,
+                                        Algorithm::Genetic,
+                                        "fast",
+                                    );
+                                    ui.selectable_value(
+                                        &mut settings.algorithm,
+                                        Algorithm::Optimal,
+                                        "optimal",
+                                    );
+                                });
+                                ui.label(muted(match settings.algorithm {
+                                    Algorithm::Genetic => {
+                                        "genetic search. a good result in seconds."
+                                    }
+                                    Algorithm::Optimal => {
+                                        "the best possible match. can take minutes at high resolution."
+                                    }
+                                }));
+                            });
+
+                        ui.add_space(16.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            start = tool_button(ui, None, "jokowify", Kind::Primary, false, 120.0)
+                                .clicked();
+                            cancel =
+                                tool_button(ui, None, "cancel", Kind::Ghost, false, 0.0).clicked();
+                        });
+                    });
+            });
+
+        if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.gui.configuring_generation = None;
+            return;
+        }
+
+        if change_source {
+            prompt_image(
+                "choose image to jokowify",
+                self,
+                |_, mut img: SourceImg, app: &mut JokowifyApp| {
+                    img = ensure_reasonable_size(img);
+                    if let Some((src, _, cache)) = &mut app.gui.configuring_generation {
+                        *src = img;
+                        cache.source_preview = None;
+                        cache.overlap_preview = None;
+                    }
+                },
+            );
+        } else if change_target {
+            prompt_image(
+                "choose custom target image",
+                self,
+                |_, mut img: SourceImg, app: &mut JokowifyApp| {
+                    img = ensure_reasonable_size(img);
+                    if let Some((_, settings, cache)) = &mut app.gui.configuring_generation {
+                        settings.set_raw_target(img);
+                        cache.target_preview = None;
+                        cache.overlap_preview = None;
+                    }
+                },
+            );
+        }
+
+        if !start {
+            return;
+        }
+        let Some((img, mut settings, _)) = self.gui.configuring_generation.take() else {
+            return;
+        };
+        self.gui.show_progress_modal(settings.id);
+        self.gui.saved_config = Some((img.clone(), settings.clone()));
+
+        // adjust for consistency across resolutions
+        settings.proximity_importance = (settings.proximity_importance as f32
+            / (settings.sidelen as f32 / 128.0)) as i64;
+
+        self.gui.process_cancelled.store(false, Ordering::Relaxed);
+
+        let unprocessed = UnprocessedPreset {
+            name: settings.name.clone(),
+            width: img.width(),
+            height: img.height(),
+            source_img: img.into_raw(),
+        };
+
+        self.resize_textures(device, (settings.sidelen, settings.sidelen), false);
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.start_job(unprocessed, settings);
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::thread::spawn({
+                let tx = self.progress_tx.clone();
+                let cancelled = self.gui.process_cancelled.clone();
+                move || {
+                    let result =
+                        calculate::process(unprocessed, settings, &mut tx.clone(), cancelled);
+                    if let Err(err) = result {
+                        tx.send(ProgressMsg::Error(err.to_string())).ok();
+                    }
+                }
+            });
+        }
+    }
+
+    fn reset_after_job(&mut self, device: &wgpu::Device) {
+        self.preview_image = None;
+        self.resize_textures(device, (DEFAULT_RESOLUTION, DEFAULT_RESOLUTION), false);
+        self.gui.last_progress = 0.0;
+        self.gui.hide_progress_modal();
+    }
+
+    fn ui_progress(
+        &mut self,
+        ctx: &egui::Context,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        screen_width: f32,
+    ) {
+        let Some(progress_id) = self.gui.show_progress_modal else {
+            return;
+        };
+
+        // Drain every message in arrival order before drawing anything.
+        while let Some(msg) = self.get_latest_msg() {
+            match msg {
+                ProgressMsg::Done(new_preset) => {
+                    self.reset_after_job(device);
+                    self.gui.presets.push(new_preset.clone());
+                    let i = self.gui.presets.len() - 1;
+                    self.change_sim(device, queue, new_preset, i);
+                    self.gui.animate = true;
+                    self.gui.has_jokowified_once = true;
+                    return;
+                }
+                ProgressMsg::Progress(p) => self.gui.last_progress = p,
+                ProgressMsg::Error(err) => {
+                    // Keep it on screen until dismissed; it used to flash for one frame.
+                    self.gui.progress_error = Some(err);
+                }
+                ProgressMsg::UpdatePreview {
+                    width,
+                    height,
+                    data,
+                } => {
+                    self.preview_image = image::ImageBuffer::from_vec(width, height, data);
+                }
+                ProgressMsg::Cancelled => {
+                    self.reset_after_job(device);
+                    return;
+                }
+                ProgressMsg::UpdateAssignments(assignments) => {
+                    self.sim.set_assignments(assignments, self.size.0)
+                }
+            }
+        }
+
+        let mut cancel = false;
+        let mut close_error = false;
+        let w = (screen_width - 24.0).clamp(240.0, 420.0);
+        Window::new(progress_id.to_string())
+            .title_bar(false)
+            .collapsible(false)
+            .movable(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -24.0])
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .fill(SURFACE)
+                    .inner_margin(egui::Margin::same(16)),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(w - 32.0);
+                if let Some(err) = &self.gui.progress_error {
+                    ui.label(RichText::new("that did not work").strong());
+                    ui.label(muted(err.clone()));
+                    ui.add_space(6.0);
+                    close_error =
+                        tool_button(ui, None, "close", Kind::Secondary, false, 0.0).clicked();
+                    return;
+                }
+                let cancelling = self.gui.process_cancelled.load(Ordering::Relaxed);
+                ui.horizontal(|ui| {
+                    let status = if cancelling {
+                        "cancelling…".to_owned()
+                    } else if self.gui.last_progress == 0.0 {
+                        "preparing…".to_owned()
+                    } else {
+                        format!("jokowifying · {:.0}%", self.gui.last_progress * 100.0)
+                    };
+                    ui.label(RichText::new(status).strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !cancelling {
+                            cancel =
+                                tool_button(ui, None, "cancel", Kind::Ghost, false, 0.0).clicked();
+                        }
+                    });
+                });
+                ui.add(
+                    egui::ProgressBar::new(self.gui.last_progress)
+                        .desired_height(6.0)
+                        .fill(ACCENT)
+                        .corner_radius(3),
+                );
+            });
+
+        if close_error {
+            #[cfg(target_arch = "wasm32")]
+            {
+                // The worker may be dead after an error; start fresh next time.
+                if let Some(w) = &self.worker {
+                    w.terminate();
+                }
+                self.worker = None;
+            }
+            self.reset_after_job(device);
+        }
+
+        if cancel {
+            #[cfg(target_arch = "wasm32")]
+            {
+                // A wasm worker cannot be interrupted mid-job; drop it instead.
+                if let Some(w) = &self.worker {
+                    w.terminate();
+                }
+                self.worker = None;
+                self.reset_after_job(device);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                // The thread notices, then reports Cancelled.
+                self.gui.process_cancelled.store(true, Ordering::Relaxed);
+            }
+        }
     }
 }
 
@@ -1456,7 +1631,9 @@ fn prompt_image(
                     },
                     Err(e) => unsafe {
                         if let Some(app) = app_ptr.as_mut() {
-                            app.gui.show_error(format!("failed to load image: {}", e));
+                            app.gui.show_error(format!(
+                                "That file could not be read as an image ({e}). Try a PNG, JPG or WebP."
+                            ));
                         }
                     },
                 }
@@ -1471,12 +1648,17 @@ fn prompt_image(
             .add_filter("image files", &["png", "jpg", "jpeg", "webp"])
             .pick_file()
         {
-            let name =
-                get_default_preset_name(file.file_name().unwrap().to_string_lossy().to_string());
+            let name = get_default_preset_name(
+                file.file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+            );
 
             match image::open(file) {
                 Ok(img) => callback(name, img.to_rgb8(), app),
-                Err(e) => app.gui.show_error(format!("failed to load image: {}", e)),
+                Err(e) => app.gui.show_error(format!(
+                    "That file could not be read as an image ({e}). Try a PNG, JPG or WebP."
+                )),
             }
         }
     }
@@ -1489,55 +1671,57 @@ fn ensure_reasonable_size(img: SourceImg) -> SourceImg {
         return img;
     }
     let scale = (max_side as f32 / w as f32).min(max_side as f32 / h as f32);
-    let new_w = (w as f32 * scale).round() as u32;
-    let new_h = (h as f32 * scale).round() as u32;
+    let new_w = ((w as f32 * scale).round() as u32).max(1);
+    let new_h = ((h as f32 * scale).round() as u32).max(1);
 
     image::imageops::resize(&img, new_w, new_h, image::imageops::FilterType::Lanczos3)
 }
 
 fn image_overlap_preview(
-    arg: &str,
     ui: &mut egui::Ui,
     settings: &GenerationSettings,
     cache: &mut GuiImageCache,
     source_img: &SourceImg,
-    get_raw_target: &SourceImg,
-    blend: f32,
+    target: &SourceImg,
 ) {
-    let tex = if cache.overlap_preview.is_none()
-        || cache.source_preview.is_none()
-        || cache.target_preview.is_none()
-    {
-        let src_img = settings.source_crop_scale.apply(source_img, 64);
-        let tgt_img = settings.target_crop_scale.apply(get_raw_target, 64);
-        let blended = blend_rgb_images(&src_img, &tgt_img, blend);
-        let p = ui.ctx().load_texture(
-            arg,
-            egui::ColorImage::from_rgb([64, 64], blended.as_raw()),
-            egui::TextureOptions::LINEAR,
-        );
-        cache.overlap_preview = Some(p.clone());
-        p
-    } else {
-        cache.overlap_preview.as_ref().unwrap().clone()
+    let tex = match &cache.overlap_preview {
+        Some(t) => t.clone(),
+        None => {
+            let src_img = settings.source_crop_scale.apply(source_img, 96);
+            let tgt_img = settings.target_crop_scale.apply(target, 96);
+            let blended = blend_rgb_images(&src_img, &tgt_img, 0.5);
+            let p = ui.ctx().load_texture(
+                "overlap preview",
+                egui::ColorImage::from_rgb([96, 96], blended.as_raw()),
+                egui::TextureOptions::LINEAR,
+            );
+            cache.overlap_preview = Some(p.clone());
+            p
+        }
     };
-    ui.add(egui::Image::from_texture(&tex));
+    ui.add(egui::Image::from_texture(&tex).corner_radius(6));
 }
 
+/// Preview, a change button and the crop sliders for one image.
+/// Returns true when the user wants to pick a different file.
 fn image_crop_gui(
-    name: &'static str,
+    title: &str,
+    tex_name: &'static str,
     ui: &mut egui::Ui,
     img: &SourceImg,
     crop_scale: &mut CropScale,
     cache: &mut Option<TextureHandle>,
+    overlap: &mut Option<TextureHandle>,
 ) -> bool {
     let mut open_file_dialog = false;
     ui.vertical(|ui| {
+        let col_w = ui.available_width();
+        ui.label(muted(title));
         let tex = match &cache {
             None => {
                 let p = ui.ctx().load_texture(
-                    name,
-                    egui::ColorImage::from_rgb([128, 128], crop_scale.apply(img, 128).as_raw()),
+                    tex_name,
+                    egui::ColorImage::from_rgb([160, 160], crop_scale.apply(img, 160).as_raw()),
                     egui::TextureOptions::LINEAR,
                 );
                 *cache = Some(p.clone());
@@ -1545,38 +1729,41 @@ fn image_crop_gui(
             }
             Some(t) => t.clone(),
         };
-        ui.add(egui::Image::from_texture(&tex));
-        if ui.button(format!("change {name} image")).clicked() {
+        let side = col_w.min(160.0);
+        ui.add(
+            egui::Image::from_texture(&tex)
+                .fit_to_exact_size(egui::vec2(side, side))
+                .corner_radius(6),
+        );
+        if tool_button(ui, Some(Icon::Image), "change", Kind::Secondary, false, side)
+            .on_hover_text(format!("pick a different {title}"))
+            .clicked()
+        {
             open_file_dialog = true;
         }
-        // crop sliders
-        ui.vertical(|ui| {
-            let values = *crop_scale;
-            let slider_w = ui.available_width().min(260.0);
 
-            ui.add_sized(
-                [slider_w, 20.0],
-                egui::Slider::new(&mut crop_scale.scale, 1.0..=5.0)
-                    .show_value(false)
-                    .text("zoom"),
-            );
-            ui.add_sized(
-                [slider_w, 20.0],
-                egui::Slider::new(&mut crop_scale.x, -1.0..=1.0)
-                    .show_value(false)
-                    .text("x-off."),
-            );
-            ui.add_sized(
-                [slider_w, 20.0],
-                egui::Slider::new(&mut crop_scale.y, -1.0..=1.0)
-                    .show_value(false)
-                    .text("y-off."),
-            );
+        let values = *crop_scale;
+        ui.spacing_mut().slider_width = (col_w - 84.0).clamp(60.0, 200.0);
+        ui.add(
+            egui::Slider::new(&mut crop_scale.scale, 1.0..=5.0)
+                .show_value(false)
+                .text("zoom"),
+        );
+        ui.add(
+            egui::Slider::new(&mut crop_scale.x, -1.0..=1.0)
+                .show_value(false)
+                .text("left/right"),
+        );
+        ui.add(
+            egui::Slider::new(&mut crop_scale.y, -1.0..=1.0)
+                .show_value(false)
+                .text("up/down"),
+        );
 
-            if values != *crop_scale {
-                *cache = None; // force reload
-            }
-        });
+        if values != *crop_scale {
+            *cache = None; // force reload
+            *overlap = None;
+        }
     });
 
     open_file_dialog
@@ -1600,29 +1787,6 @@ fn get_default_preset_name(mut n: String) -> String {
     }
     name
 }
-
-// fn blend_rgb_images(a: &image::RgbImage, b: &image::RgbImage, alpha: f32) -> image::RgbImage {
-//     assert_eq!(
-//         a.dimensions(),
-//         b.dimensions(),
-//         "Images must have same dimensions"
-//     );
-//     let (w, h) = a.dimensions();
-//     let alpha = alpha.clamp(0.0, 1.0);
-//     let inv = 1.0 - alpha;
-//     let mut out = image::RgbImage::new(w, h);
-//     for y in 0..h {
-//         for x in 0..w {
-//             let pa = a.get_pixel(x, y);
-//             let pb = b.get_pixel(x, y);
-//             let r = (pa[0] as f32 * inv + pb[0] as f32 * alpha).round() as u8;
-//             let g = (pa[1] as f32 * inv + pb[1] as f32 * alpha).round() as u8;
-//             let bch = (pa[2] as f32 * inv + pb[2] as f32 * alpha).round() as u8;
-//             out.put_pixel(x, y, image::Rgb([r, g, bch]));
-//         }
-//     }
-//     out
-// }
 
 pub fn blend_rgb_images(a: &SourceImg, b: &SourceImg, alpha: f32) -> SourceImg {
     assert_eq!(
@@ -1667,255 +1831,4 @@ pub fn blend_rgb_images(a: &SourceImg, b: &SourceImg, alpha: f32) -> SourceImg {
     }
 
     out
-}
-
-impl JokowifyApp {
-    /// The primary action. Rendered on its own row on narrow screens.
-    fn ui_new_image_button(&mut self, ui: &mut egui::Ui, width: Option<f32>) {
-        let primary = |text: &str| {
-            egui::Button::new(
-                egui::RichText::new(text)
-                    .color(egui::Color32::from_rgb(24, 18, 8))
-                    .strong(),
-            )
-            .fill(ACCENT)
-            .stroke(egui::Stroke::NONE)
-        };
-
-        let response = if !self.gui.has_jokowified_once {
-            // Pulse the outline until the user has tried it once.
-            let time = ui.input(|i| i.time);
-            let pulse = ((time * 2.0).sin() * 0.5 + 0.5) as f32;
-            // Warm pulse in the accent family. The old blue looked like a focus ring.
-            let glow_color = egui::Color32::from_rgb(
-                (255.0 - pulse * 24.0) as u8,
-                (206.0 - pulse * 24.0) as u8,
-                (150.0 - pulse * 30.0) as u8,
-            );
-            ui.add(primary("jokowify new image").stroke(egui::Stroke::new(2.0_f32, glow_color)))
-        } else {
-            ui.add(primary("jokowify new image").min_size(egui::vec2(
-                width.unwrap_or(0.0),
-                42.0,
-            )))
-        };
-
-        // A tap should not leave a keyboard-focus ring behind.
-        response.surrender_focus();
-
-        if response.clicked() {
-            if let Some((ref img, ref settings)) = self.gui.saved_config {
-                self.gui.configuring_generation = Some((
-                    img.clone(),
-                    settings.clone_with_new_id(),
-                    GuiImageCache::default(),
-                ));
-                #[cfg(target_arch = "wasm32")]
-                hide_icons();
-            } else {
-                prompt_image(
-                    "choose image to jokowify",
-                    self,
-                    |name: String, mut img: SourceImg, app: &mut JokowifyApp| {
-                        img = ensure_reasonable_size(img);
-                        app.gui.configuring_generation = Some((
-                            img,
-                            GenerationSettings::default(Uuid::new_v4(), name),
-                            GuiImageCache::default(),
-                        ));
-                        #[cfg(target_arch = "wasm32")]
-                        hide_icons();
-                    },
-                );
-            }
-        }
-    }
-}
-
-impl JokowifyApp {
-    fn ui_preset_combo(
-        &mut self,
-        ui: &mut egui::Ui,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        compact: bool,
-    ) {
-                            if !compact {
-                                ui.label("choose preset:");
-                            }
-                            egui::ComboBox::from_label("")
-                                .width(if compact { 132.0 } else { 190.0 })
-                                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                                .selected_text({
-                                    let name = self.sim.name();
-                                    if name.chars().count() > 13 {
-                                        let truncated: String = name.chars().take(10).collect();
-                                        format!("{truncated}…")
-                                    } else {
-                                        name.clone()
-                                    }
-                                })
-                                .show_ui(ui, |ui| {
-                                    let mut to_remove: Option<usize> = None;
-                                    let mut close_menu = false;
-
-                                    for (i, preset) in
-                                        self.gui.presets.clone().into_iter().enumerate()
-                                    {
-                                        ui.horizontal(|ui| {
-                                            let remove_enabled = self.gui.presets.len() > 5;
-
-                                            // Calculate width for delete button (so preset button can fill the rest)
-                                            let del_width = if remove_enabled {
-                                                let txt = egui::WidgetText::from("x");
-                                                let galley = txt.into_galley(
-                                                    ui,
-                                                    None,
-                                                    f32::INFINITY,
-                                                    egui::TextStyle::Button,
-                                                );
-                                                galley.size().x
-                                                    + ui.spacing().button_padding.x * 2.0
-                                            } else {
-                                                0.0
-                                            };
-                                            let spacing = if remove_enabled {
-                                                ui.spacing().item_spacing.x
-                                            } else {
-                                                0.0
-                                            };
-
-                                            let preset_width =
-                                                (ui.available_width() - del_width - spacing)
-                                                    .max(0.0);
-
-                                            let selected = i == self.gui.current_preset;
-                                            let preset_resp = ui.add_sized(
-                                                [preset_width, ui.spacing().interact_size.y],
-                                                egui::Button::selectable(
-                                                    selected,
-                                                    &preset.inner.name,
-                                                ),
-                                            );
-
-                                            if remove_enabled
-                                                && ui
-                                                    .small_button("x")
-                                                    .on_hover_text("delete preset")
-                                                    .clicked()
-                                            {
-                                                to_remove = Some(i);
-                                            } else if preset_resp.clicked() {
-                                                self.change_sim(
-                                                    device,
-                                                    queue,
-                                                    preset.clone(),
-                                                    i,
-                                                );
-                                                self.gui.animate = true;
-                                                self.gui.current_preset = i;
-                                                close_menu = true;
-                                            }
-                                        });
-                                    }
-
-                                    if let Some(idx) = to_remove {
-                                        let removed_current = idx == self.gui.current_preset;
-                                        self.gui.presets.remove(idx);
-                                        if removed_current {
-                                            let new_index = idx.min(self.gui.presets.len() - 1);
-                                            self.change_sim(
-                                                device,
-                                                queue,
-                                                self.gui.presets[new_index].clone(),
-                                                new_index,
-                                            );
-                                            self.gui.current_preset = new_index;
-                                        } else if idx < self.gui.current_preset {
-                                            self.gui.current_preset -= 1;
-                                        }
-                                    }
-
-                                    if close_menu {
-                                        ui.close();
-                                    }
-                                });
-
-    }
-
-    fn start_gif_recording(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        self.gif_recorder.status = GifStatus::Recording;
-        self.gif_recorder.encoder = None;
-        if let Err(err) = self
-            .gif_recorder
-            .init_encoder(self.colors.read().unwrap().as_ref())
-        {
-            self.gif_recorder.status = GifStatus::Error(err.to_string());
-        } else {
-            self.resize_textures(device, (GIF_RESOLUTION, GIF_RESOLUTION), false);
-            self.reset_sim(device, queue);
-            self.gui.animate = true;
-            for _ in 0..20 {
-                self.sim.update(&mut self.seeds, self.size.0);
-            }
-        }
-    }
-
-    fn ui_save_gif_button(&mut self, ui: &mut egui::Ui, device: &wgpu::Device, queue: &wgpu::Queue) {
-        let label = if self.reverse {
-            "save reverse gif"
-        } else {
-            "save gif"
-        };
-        if ui.button(label).clicked() {
-            self.start_gif_recording(device, queue);
-        }
-    }
-
-    /// Colour swatches for the drawing mode (touch has no hover picker).
-    fn ui_color_palette(&mut self, ui: &mut egui::Ui) {
-        for hex in [
-            0x000000u32, 0x86d9e3, 0x383232, 0xD49976, 0x793025, 0xFFFFFF,
-        ] {
-            let color = egui::Color32::from_rgb(
-                ((hex >> 16) & 0xFF) as u8,
-                ((hex >> 8) & 0xFF) as u8,
-                (hex & 0xFF) as u8,
-            );
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(25.0, 25.0), egui::Sense::click());
-            ui.painter().circle_filled(rect.center(), 10.0, color);
-            let c = self.gui.drawing_color;
-            let selected = (c[0] * 255.0).round() as u32 == ((hex >> 16) & 0xFF)
-                && (c[1] * 255.0).round() as u32 == ((hex >> 8) & 0xFF)
-                && (c[2] * 255.0).round() as u32 == (hex & 0xFF);
-            if selected {
-                ui.painter().circle_stroke(
-                    rect.center(),
-                    12.0,
-                    egui::Stroke::new(2.0, egui::Color32::WHITE),
-                );
-            }
-            if resp.clicked() {
-                // White paints over the canvas, which is how erasing works here.
-                let alpha = if hex == 0xFFFFFF { 1.0 } else { DRAWING_ALPHA };
-                self.gui.drawing_color = [
-                    ((hex >> 16) & 0xFF) as f32 / 255.0,
-                    ((hex >> 8) & 0xFF) as f32 / 255.0,
-                    (hex & 0xFF) as f32 / 255.0,
-                    alpha,
-                ];
-            }
-        }
-    }
-
-    fn ui_draw_button(&mut self, ui: &mut egui::Ui, device: &wgpu::Device, queue: &wgpu::Queue) {
-        if ui
-            .add(egui::Button::new(egui::RichText::new("✏")))
-            .on_hover_text("drawing mode")
-            .clicked()
-        {
-            self.gui.mode = GuiMode::Draw;
-            self.init_canvas(device, queue);
-        }
-    }
 }

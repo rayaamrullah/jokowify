@@ -290,7 +290,11 @@ impl JokowifyApp {
 
         #[cfg(not(target_arch = "wasm32"))]
         let random_preset = frand::Rand::with_seed(
-            std::time::SystemTime::now().elapsed().unwrap().as_nanos() as u64,
+            // `now().elapsed()` is ~0 every launch, so the "random" preset never changed.
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(1),
         )
         .gen_range(0..presets.len() as u64) as usize;
 
@@ -830,7 +834,13 @@ impl JokowifyApp {
     pub fn get_latest_msg(&mut self) -> Option<ProgressMsg> {
         #[cfg(target_arch = "wasm32")]
         {
-            self.inbox.pop()
+            // FIFO: the worker posts progress in order. Popping from the back
+            // replayed stale progress/assignments over newer ones.
+            if self.inbox.is_empty() {
+                None
+            } else {
+                Some(self.inbox.remove(0))
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -1795,9 +1805,10 @@ impl JokowifyApp {
     }
 
     fn init_canvas(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        // RGB, not RGBA: morph_sim and the refiner read this buffer as 3 bytes per pixel.
         let blank = image::load_from_memory(include_bytes!("./app/calculate/blank.png"))
             .unwrap()
-            .to_rgba8();
+            .to_rgb8();
 
         let settings = GenerationSettings::default(Uuid::new_v4(), "canvas".to_string());
         let source = UnprocessedPreset {

@@ -20,8 +20,6 @@ pub enum GifStatus {
     Recording,
     #[cfg(not(target_arch = "wasm32"))]
     Complete(PathBuf),
-    #[cfg(target_arch = "wasm32")]
-    Complete,
     Error(String),
 }
 impl GifStatus {
@@ -179,32 +177,34 @@ impl GifRecorder {
                         .set_file_name(format!("{}.gif", name))
                         .save_file();
                     if let Some(path) = file {
-                        std::fs::write(&path, data).unwrap();
-                        self.status = GifStatus::Complete(path);
+                        match std::fs::write(&path, data) {
+                            Ok(()) => self.status = GifStatus::Complete(path),
+                            Err(e) => {
+                                self.status =
+                                    GifStatus::Error(format!("could not save the gif: {e}"))
+                            }
+                        }
                     } else {
                         return false;
                     }
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
-                    self.status = GifStatus::None;
+                    // The bytes now belong to the save dialog. Return false so the caller
+                    // restores the normal resolution right away: before, a dismissed
+                    // dialog left the canvas stuck at gif resolution with the sim frozen.
                     use wasm_bindgen_futures::spawn_local;
-                    let status_ptr: *mut GifStatus = &mut self.status;
-
                     spawn_local(async move {
                         if let Some(handle) = rfd::AsyncFileDialog::new()
-                            .set_title("Recording complete!")
+                            .set_title("gif ready")
                             .set_file_name(format!("{}.gif", name))
                             .save_file()
                             .await
                         {
                             handle.write(&data).await.ok();
-                            // SAFETY: We ensure the app outlives the async task (eframe app is long-lived).
-                            unsafe {
-                                *status_ptr = GifStatus::Complete;
-                            }
                         }
                     });
+                    return false;
                 }
             }
             (a, b) => {
