@@ -8,7 +8,7 @@ a tribute for our president for his dedication to the nation
 
 Try it at [jokowify.zone.id](https://jokowify.zone.id). 
 
-hosted on ar.io, powered by Arweave, for the eternal legacy: [turbo-gateway.com/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY](https://turbo-gateway.com/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY/).
+hosted on ar.io, powered by Arweave, for the eternal legacy: [console.ar.io/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY](https://console.ar.io/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY).
 
 This is a fork of [obamify](https://github.com/Spu7Nix/obamify) by Spu7Nix. Same engine, different face. The algorithm, the renderer and most of the UI are his work, not mine.
 
@@ -83,7 +83,7 @@ Every upload below is permanent. Any Arweave gateway can serve one by its id, `h
 
 | date | manifest id | notes |
 |---|---|---|
-| 2026-11-30 | [`ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY`](https://turbo-gateway.com/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY/) | first release, commit 0e7f0ba. what jokowify.zone.id serves. |
+| 2026-11-30 | [`ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY`](https://console.ar.io/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY) | first release, commit 0e7f0ba. what jokowify.zone.id serves. |
 | 2026-11-30 | `TJ3esZQAenuipDAcyhjGt7HuiBlTQFd95e4yqe0pw2Q` | broken, don't use. uploaded from a half-built `dist/`, no index.html. |
 
 ## Drawing
