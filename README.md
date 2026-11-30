@@ -10,6 +10,8 @@ Try it at [jokowify.zone.id](https://jokowify.zone.id).
 
 hosted on ar.io, powered by Arweave, for the eternal legacy: [console.ar.io/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY](https://console.ar.io/ok86zOkflCS-WlwUtAyCFqKZZ8WgIYq3ST2ZzBO4YAY).
 
+(need [support](#support) for eternal ArNS domain)
+
 This is a fork of [obamify](https://github.com/Spu7Nix/obamify) by Spu7Nix. Same engine, different face. The algorithm, the renderer and most of the UI are his work, not mine.
 
 ## How to use
@@ -100,9 +102,9 @@ black magic
 
 ## Support
 
-jokowify already lives on Arweave. What it still needs is a permanent name: **jokowify.ar.io**. Bought outright it never expires, and that costs **$24.84** (about 26,608 ARIO) as of 30 November 2026. ArNS prices follow demand and the ARIO price, so the number on the day of purchase may be a little different.
+jokowify already lives on Arweave. What it still needs is a permanent name: **jokowify.ar.io**. Bought outright it never expires, and that costs **$24.84** (about 26,608 ARIO). Every cent counts because i'm broke ;)
 
-If you want to chip in, every address and its QR code is on the donation page: [console.ar.io/pSS38P4ApWS20i45ssQUDU68Im0KNDMMKRD4pxaVL7U](https://console.ar.io/pSS38P4ApWS20i45ssQUDU68Im0KNDMMKRD4pxaVL7U). It lives on Arweave too, so it stays up.
+[Donate Here](https://console.ar.io/pSS38P4ApWS20i45ssQUDU68Im0KNDMMKRD4pxaVL7U)
 
 ## License
 
