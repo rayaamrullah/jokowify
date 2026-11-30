@@ -85,7 +85,28 @@
   .qr svg { width: 100%; height: auto; display: block; border-radius: 8px; }
   .meta { min-width: 0; }
   h3 { font-size: 16px; margin: 0 0 8px; }
-  h3 span { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+  h3 em { font-style: normal; font-weight: 400; color: var(--soft); }
+  h3 .send { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+  .filtered h3 .send { color: var(--accent-hi); }
+
+  .filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+  .filter button {
+    font: inherit;
+    font-size: 14px;
+    color: var(--soft);
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    padding: 7px 14px;
+    min-height: 38px;
+    cursor: pointer;
+    transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+  }
+  .filter button:hover { background: var(--surface-hi); color: var(--text); }
+  .filter button[aria-pressed="true"] { background: rgba(224, 164, 88, 0.16); border-color: rgba(224, 164, 88, 0.7); color: var(--accent-hi); }
+  .hint { font-size: 14px; color: var(--soft); margin: 0 0 20px; min-height: 1.55em; }
+  .wallet[hidden] { display: none; }
+  @media (max-width: 420px) { .filter button { min-height: 44px; } }
   code {
     display: block;
     font: 13px/1.45 ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
@@ -142,66 +163,75 @@
 
   <h2>Send a donation</h2>
   <p class="warn">Use the network named on the card. A coin sent on the wrong network can be lost for good.</p>
+  <ul class="filter" aria-label="Filter addresses by coin">
+    <li><button type="button" data-coin="all" aria-pressed="true">all coins</button></li>
+    <li><button type="button" data-coin="btc" aria-pressed="false">Bitcoin</button></li>
+    <li><button type="button" data-coin="eth" aria-pressed="false">Ethereum</button></li>
+    <li><button type="button" data-coin="sol" aria-pressed="false">Solana</button></li>
+    <li><button type="button" data-coin="usdt" aria-pressed="false">USDT</button></li>
+    <li><button type="button" data-coin="usdc" aria-pressed="false">USDC</button></li>
+  </ul>
+  <p class="hint" aria-live="polite">Pick a coin to see only the networks that take it.</p>
   <ul class="wallets">
-      <li class="wallet">
-        <div class="qr"><svg role="img" aria-label="QR code for the Solana SOL and SPL tokens address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 39 39" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h39v39H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m2 0h2m1 0h3m1 0h2m1 0h3m1 0h7M3 4.5h1m5 0h1m4 0h7m2 0h1m1 0h1m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h2m3 0h1m1 0h4m4 0h1m2 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h3m3 0h3m3 0h3m1 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h1m1 0h1m1 0h2m2 0h1m2 0h1m1 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h2m1 0h1m2 0h5m1 0h2m2 0h1m1 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m1 0h1m1 0h1m2 0h1m2 0h1m2 0h2M3 11.5h1m1 0h5m3 0h1m1 0h1m1 0h2m1 0h1m2 0h1m1 0h1m3 0h5M3 12.5h1m1 0h3m2 0h1m4 0h1m1 0h3m1 0h4m1 0h1m5 0h1m2 0h1M4 13.5h2m1 0h3m1 0h2m2 0h1m2 0h1m2 0h1m2 0h1m9 0h1M3 14.5h1m6 0h1m1 0h1m1 0h1m2 0h1m6 0h2m2 0h6m1 0h1M3 15.5h5m1 0h2m1 0h1m5 0h1m2 0h2m1 0h1m3 0h1m2 0h2m1 0h1M3 16.5h2m2 0h2m1 0h3m2 0h1m1 0h4m2 0h3m2 0h2m2 0h1m2 0h1M3 17.5h1m1 0h5m1 0h3m2 0h2m2 0h3m4 0h4m1 0h3M4 18.5h3m4 0h1m4 0h1m2 0h1m2 0h4m2 0h1m4 0h2M6 19.5h1m1 0h2m2 0h4m3 0h2m1 0h2m1 0h1m1 0h2m1 0h3m1 0h1M3 20.5h2m1 0h2m2 0h1m1 0h1m3 0h8m1 0h2m1 0h2m2 0h2M7 21.5h5m4 0h3m1 0h1m2 0h1m1 0h1m1 0h1m2 0h2m2 0h1M3 22.5h4m6 0h2m1 0h1m3 0h2m1 0h1m2 0h2m2 0h6M4 23.5h3m1 0h2m1 0h4m1 0h1m2 0h1m3 0h4m1 0h1M3 24.5h3m1 0h1m2 0h4m1 0h1m1 0h2m2 0h1m2 0h1m3 0h1m4 0h1M3 25.5h1m1 0h1m3 0h1m1 0h1m2 0h1m2 0h5m1 0h2m2 0h1m1 0h2m1 0h3M3 26.5h1m1 0h2m1 0h1m3 0h7m5 0h1m1 0h1m5 0h2M3 27.5h1m2 0h2m1 0h3m1 0h3m1 0h2m4 0h3m1 0h5m2 0h2M11 28.5h2m1 0h2m3 0h1m1 0h2m1 0h1m1 0h2m3 0h3M3 29.5h7m2 0h1m5 0h2m1 0h1m1 0h2m1 0h2m1 0h1m1 0h1m1 0h2M3 30.5h1m5 0h1m1 0h4m1 0h1m1 0h1m3 0h6m3 0h3M3 31.5h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h1m1 0h1m2 0h1m2 0h1m2 0h5m1 0h1m1 0h1M3 32.5h1m1 0h3m1 0h1m1 0h1m1 0h1m2 0h1m1 0h3m2 0h4m1 0h1m3 0h1m2 0h1M3 33.5h1m1 0h3m1 0h1m1 0h2m2 0h1m1 0h1m4 0h1m6 0h1m2 0h1M3 34.5h1m5 0h1m5 0h2m2 0h1m2 0h3m1 0h1m1 0h1m4 0h1M3 35.5h7m1 0h1m1 0h4m3 0h1m1 0h1m2 0h4m1 0h1m1 0h1m1 0h1"/></svg>
-</div>
-        <div class="meta">
-          <h3>Solana <span>SOL and SPL tokens</span></h3>
-          <code id="a0">EnvdAZiMxkzew1cpBg5xqzkcMajRELXCFm1o4TspUvTT</code>
-          <button type="button" class="copy" data-target="a0" aria-label="Copy the Solana address">copy address</button>
-        </div>
-      </li>
-      <li class="wallet">
-        <div class="qr"><svg role="img" aria-label="QR code for the Ethereum ETH and ERC-20 address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m1 0h1m1 0h2m3 0h3m1 0h7M3 4.5h1m5 0h1m2 0h1m2 0h1m2 0h1m1 0h2m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h5m5 0h3m1 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h4m1 0h5m2 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m5 0h2m2 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h1m4 0h3m2 0h1m3 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m6 0h2m2 0h1M3 11.5h1m1 0h5m2 0h2m4 0h1m1 0h1m4 0h5M3 12.5h3m1 0h1m2 0h1m2 0h1m3 0h1m1 0h1m1 0h7m3 0h1M5 13.5h3m1 0h2m1 0h1m5 0h1m1 0h2m2 0h1m2 0h2m1 0h1M5 14.5h1m1 0h2m5 0h2m6 0h4m1 0h2m1 0h1M4 15.5h2m2 0h3m1 0h2m4 0h1m1 0h2m4 0h1m2 0h3M3 16.5h1m1 0h3m2 0h2m5 0h1m1 0h1m2 0h4m1 0h1m3 0h1M4 17.5h1m3 0h3m1 0h3m3 0h1m1 0h2m1 0h1m2 0h1m1 0h3M3 18.5h2m2 0h1m6 0h2m1 0h3m4 0h2m1 0h1m2 0h1M6 19.5h1m2 0h1m1 0h3m3 0h4m2 0h2m1 0h1m1 0h4M3 20.5h1m8 0h5m4 0h2m2 0h1m1 0h2m2 0h1M3 21.5h1m5 0h2m1 0h4m1 0h2m4 0h2m2 0h2M3 22.5h1m8 0h1m4 0h2m3 0h1m2 0h1m2 0h1m1 0h1M3 23.5h1m1 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h5m1 0h2M11 24.5h2m2 0h1m5 0h3m3 0h2m2 0h1M3 25.5h7m3 0h1m1 0h1m2 0h6m1 0h1m1 0h1m1 0h2M3 26.5h1m5 0h1m1 0h3m4 0h1m4 0h1m3 0h1m2 0h2M3 27.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m3 0h2m2 0h7M3 28.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m4 0h1m1 0h2m1 0h1m2 0h3M3 29.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m1 0h2m1 0h1M3 30.5h1m5 0h1m2 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h1M3 31.5h7m1 0h4m1 0h1m1 0h5m1 0h1m2 0h3"/></svg>
-</div>
-        <div class="meta">
-          <h3>Ethereum <span>ETH and ERC-20</span></h3>
-          <code id="a1">0x81c5f91830bf34f31fb6bac3ecf2984bd28f3332</code>
-          <button type="button" class="copy" data-target="a1" aria-label="Copy the Ethereum address">copy address</button>
-        </div>
-      </li>
-      <li class="wallet">
+      <li class="wallet" data-coins="btc">
         <div class="qr"><svg role="img" aria-label="QR code for the Bitcoin Taproot address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 39 39" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h39v39H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h2m1 0h3m3 0h4m1 0h1m2 0h7M3 4.5h1m5 0h1m4 0h1m1 0h1m1 0h3m2 0h1m1 0h1m1 0h1m1 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h4m2 0h2m2 0h2m1 0h1m1 0h2m1 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h1m1 0h6m1 0h1m2 0h1m2 0h1m2 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h2m4 0h1m1 0h2m2 0h3m1 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h2m1 0h1m2 0h2m1 0h1m6 0h1m1 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h2m1 0h2m2 0h1m4 0h3m1 0h1M3 11.5h1m1 0h5m2 0h1m1 0h3m2 0h2m2 0h1m1 0h2m2 0h5M3 12.5h1m1 0h1m1 0h2m1 0h2m3 0h3m1 0h4m3 0h1m2 0h1m3 0h1m1 0h1M3 13.5h4m2 0h1m1 0h1m1 0h2m2 0h2m1 0h1m2 0h2m4 0h2m1 0h1m1 0h1M3 14.5h1m2 0h3m2 0h1m1 0h1m3 0h1m3 0h2m1 0h1m3 0h1m1 0h2m1 0h1m1 0h1M3 15.5h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h3m2 0h1m1 0h1m2 0h1m2 0h2M3 16.5h3m2 0h1m1 0h1m1 0h3m1 0h1m2 0h1m1 0h3m1 0h2m2 0h2m4 0h1M7 17.5h1m1 0h2m3 0h3m1 0h1m1 0h1m4 0h1m1 0h2m2 0h2m1 0h1M3 18.5h6m1 0h5m4 0h1m1 0h2m1 0h1m1 0h2m4 0h2m1 0h1M4 19.5h1m1 0h1m2 0h3m1 0h1m2 0h1m2 0h2m4 0h2m4 0h2M4 20.5h2m1 0h2m2 0h1m1 0h5m2 0h4m1 0h2m1 0h3m2 0h3M4 21.5h1m1 0h1m2 0h1m2 0h5m1 0h4m2 0h1m4 0h2m1 0h3M10 22.5h3m3 0h2m6 0h1m2 0h3m1 0h4M8 23.5h3m1 0h1m3 0h3m1 0h1m1 0h2m1 0h4m2 0h2m1 0h1M3 24.5h1m1 0h4m1 0h2m1 0h2m2 0h1m1 0h1m2 0h1m3 0h1m2 0h1m5 0h1M3 25.5h1m1 0h3m1 0h1m4 0h1m3 0h3m3 0h1m5 0h2m1 0h2M3 26.5h1m6 0h1m3 0h1m2 0h2m2 0h1m1 0h2m1 0h8m1 0h1M3 27.5h1m4 0h2m3 0h9m3 0h1m1 0h6m1 0h2M11 28.5h1m2 0h1m7 0h3m1 0h2m3 0h1m1 0h3M3 29.5h7m2 0h2m1 0h1m2 0h1m2 0h1m2 0h4m1 0h1m1 0h1m1 0h2M3 30.5h1m5 0h1m1 0h1m1 0h1m3 0h3m4 0h1m1 0h2m3 0h1m1 0h1M3 31.5h1m1 0h3m1 0h1m1 0h1m2 0h2m1 0h4m2 0h1m1 0h1m1 0h6m1 0h1M3 32.5h1m1 0h3m1 0h1m1 0h2m3 0h1m2 0h1m1 0h2m1 0h5m1 0h2m2 0h2M3 33.5h1m1 0h3m1 0h1m1 0h1m3 0h4m2 0h1m3 0h3m1 0h1m2 0h2M3 34.5h1m5 0h1m2 0h1m1 0h1m2 0h1m1 0h1m1 0h1m1 0h4m1 0h1m2 0h3M3 35.5h7m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m2 0h1m1 0h4m5 0h1"/></svg>
 </div>
         <div class="meta">
-          <h3>Bitcoin <span>Taproot</span></h3>
-          <code id="a2">bc1p7l8d3eyuzknxgphc3gff0d32q44urkxyjw9kesjx68xdt42t6nkqfqnxkm</code>
-          <button type="button" class="copy" data-target="a2" aria-label="Copy the Bitcoin address">copy address</button>
+          <h3>Bitcoin <em>Taproot</em> <span class="send" data-send-all="BTC" data-send-btc="BTC">BTC</span></h3>
+          <code id="a0">bc1p7l8d3eyuzknxgphc3gff0d32q44urkxyjw9kesjx68xdt42t6nkqfqnxkm</code>
+          <button type="button" class="copy" data-target="a0" aria-label="Copy the Bitcoin Taproot address">copy address</button>
         </div>
       </li>
-      <li class="wallet">
+      <li class="wallet" data-coins="btc">
         <div class="qr"><svg role="img" aria-label="QR code for the Bitcoin Native SegWit address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#0e0f13" d="M3 3.5h7m1 0h2m2 0h1m1 0h1m2 0h1m4 0h7M3 4.5h1m5 0h1m1 0h2m3 0h1m5 0h2m1 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m1 0h2m1 0h2m2 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m3 0h1m1 0h2m1 0h3m1 0h1m2 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h2m2 0h2m1 0h1m2 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m2 0h1m1 0h2m7 0h1m1 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M12 10.5h2m2 0h3m2 0h2M3 11.5h1m2 0h10m2 0h1m1 0h1m1 0h3m2 0h1m1 0h3M5 12.5h3m2 0h3m3 0h1m1 0h2m2 0h3m1 0h2m1 0h2M4 13.5h1m4 0h1m2 0h2m1 0h1m1 0h4m2 0h2m3 0h2M6 14.5h2m2 0h1m2 0h1m4 0h1m1 0h3m1 0h5m1 0h2M3 15.5h10m1 0h2m2 0h1m6 0h1m4 0h2M4 16.5h2m1 0h1m2 0h1m1 0h3m1 0h1m1 0h4m2 0h2m1 0h1m1 0h3M7 17.5h1m1 0h1m2 0h3m3 0h5m2 0h2m1 0h4M3 18.5h2m3 0h1m2 0h1m3 0h1m5 0h7m1 0h2M5 19.5h5m1 0h3m2 0h1m1 0h1m5 0h1m1 0h1m1 0h1m1 0h1M3 20.5h3m1 0h1m5 0h1m1 0h2m1 0h1m1 0h1m1 0h3m2 0h2M3 21.5h3m3 0h1m1 0h3m3 0h2m2 0h7m1 0h1m1 0h1M3 22.5h2m2 0h1m7 0h4m2 0h1m3 0h1m3 0h1m1 0h1M3 23.5h4m2 0h5m3 0h2m1 0h12M11 24.5h1m1 0h3m2 0h2m2 0h2m3 0h2M3 25.5h7m1 0h2m2 0h2m1 0h2m2 0h2m1 0h1m1 0h1M3 26.5h1m5 0h1m1 0h2m5 0h1m1 0h2m1 0h1m3 0h1M3 27.5h1m1 0h3m1 0h1m1 0h3m2 0h3m3 0h6m2 0h1M3 28.5h1m1 0h3m1 0h1m1 0h1m1 0h7m2 0h1m1 0h1m1 0h1m1 0h2m1 0h1M3 29.5h1m1 0h3m1 0h1m3 0h1m3 0h2m3 0h1m1 0h1m2 0h2m1 0h2M3 30.5h1m5 0h1m2 0h1m3 0h1m1 0h1m2 0h2m2 0h5m1 0h1M3 31.5h7m1 0h1m1 0h1m1 0h4m4 0h1m3 0h2"/></svg>
 </div>
         <div class="meta">
-          <h3>Bitcoin <span>Native SegWit</span></h3>
-          <code id="a3">bc1qv5n0u8g3qu2a26rz5xtvtjr6tgw3dw3hlx8sjv</code>
-          <button type="button" class="copy" data-target="a3" aria-label="Copy the Bitcoin address">copy address</button>
+          <h3>Bitcoin <em>Native SegWit</em> <span class="send" data-send-all="BTC" data-send-btc="BTC">BTC</span></h3>
+          <code id="a1">bc1qv5n0u8g3qu2a26rz5xtvtjr6tgw3dw3hlx8sjv</code>
+          <button type="button" class="copy" data-target="a1" aria-label="Copy the Bitcoin Native SegWit address">copy address</button>
         </div>
       </li>
-      <li class="wallet">
-        <div class="qr"><svg role="img" aria-label="QR code for the BNB Chain BNB and BEP-20 address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m1 0h1m1 0h2m3 0h3m1 0h7M3 4.5h1m5 0h1m2 0h1m2 0h1m2 0h1m1 0h2m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h5m5 0h3m1 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h4m1 0h5m2 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m5 0h2m2 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h1m4 0h3m2 0h1m3 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m6 0h2m2 0h1M3 11.5h1m1 0h5m2 0h2m4 0h1m1 0h1m4 0h5M3 12.5h3m1 0h1m2 0h1m2 0h1m3 0h1m1 0h1m1 0h7m3 0h1M5 13.5h3m1 0h2m1 0h1m5 0h1m1 0h2m2 0h1m2 0h2m1 0h1M5 14.5h1m1 0h2m5 0h2m6 0h4m1 0h2m1 0h1M4 15.5h2m2 0h3m1 0h2m4 0h1m1 0h2m4 0h1m2 0h3M3 16.5h1m1 0h3m2 0h2m5 0h1m1 0h1m2 0h4m1 0h1m3 0h1M4 17.5h1m3 0h3m1 0h3m3 0h1m1 0h2m1 0h1m2 0h1m1 0h3M3 18.5h2m2 0h1m6 0h2m1 0h3m4 0h2m1 0h1m2 0h1M6 19.5h1m2 0h1m1 0h3m3 0h4m2 0h2m1 0h1m1 0h4M3 20.5h1m8 0h5m4 0h2m2 0h1m1 0h2m2 0h1M3 21.5h1m5 0h2m1 0h4m1 0h2m4 0h2m2 0h2M3 22.5h1m8 0h1m4 0h2m3 0h1m2 0h1m2 0h1m1 0h1M3 23.5h1m1 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h5m1 0h2M11 24.5h2m2 0h1m5 0h3m3 0h2m2 0h1M3 25.5h7m3 0h1m1 0h1m2 0h6m1 0h1m1 0h1m1 0h2M3 26.5h1m5 0h1m1 0h3m4 0h1m4 0h1m3 0h1m2 0h2M3 27.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m3 0h2m2 0h7M3 28.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m4 0h1m1 0h2m1 0h1m2 0h3M3 29.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m1 0h2m1 0h1M3 30.5h1m5 0h1m2 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h1M3 31.5h7m1 0h4m1 0h1m1 0h5m1 0h1m2 0h3"/></svg>
+      <li class="wallet" data-coins="eth usdt usdc">
+        <div class="qr"><svg role="img" aria-label="QR code for the Ethereum address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m1 0h1m1 0h2m3 0h3m1 0h7M3 4.5h1m5 0h1m2 0h1m2 0h1m2 0h1m1 0h2m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h5m5 0h3m1 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h4m1 0h5m2 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m5 0h2m2 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h1m4 0h3m2 0h1m3 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m6 0h2m2 0h1M3 11.5h1m1 0h5m2 0h2m4 0h1m1 0h1m4 0h5M3 12.5h3m1 0h1m2 0h1m2 0h1m3 0h1m1 0h1m1 0h7m3 0h1M5 13.5h3m1 0h2m1 0h1m5 0h1m1 0h2m2 0h1m2 0h2m1 0h1M5 14.5h1m1 0h2m5 0h2m6 0h4m1 0h2m1 0h1M4 15.5h2m2 0h3m1 0h2m4 0h1m1 0h2m4 0h1m2 0h3M3 16.5h1m1 0h3m2 0h2m5 0h1m1 0h1m2 0h4m1 0h1m3 0h1M4 17.5h1m3 0h3m1 0h3m3 0h1m1 0h2m1 0h1m2 0h1m1 0h3M3 18.5h2m2 0h1m6 0h2m1 0h3m4 0h2m1 0h1m2 0h1M6 19.5h1m2 0h1m1 0h3m3 0h4m2 0h2m1 0h1m1 0h4M3 20.5h1m8 0h5m4 0h2m2 0h1m1 0h2m2 0h1M3 21.5h1m5 0h2m1 0h4m1 0h2m4 0h2m2 0h2M3 22.5h1m8 0h1m4 0h2m3 0h1m2 0h1m2 0h1m1 0h1M3 23.5h1m1 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h5m1 0h2M11 24.5h2m2 0h1m5 0h3m3 0h2m2 0h1M3 25.5h7m3 0h1m1 0h1m2 0h6m1 0h1m1 0h1m1 0h2M3 26.5h1m5 0h1m1 0h3m4 0h1m4 0h1m3 0h1m2 0h2M3 27.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m3 0h2m2 0h7M3 28.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m4 0h1m1 0h2m1 0h1m2 0h3M3 29.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m1 0h2m1 0h1M3 30.5h1m5 0h1m2 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h1M3 31.5h7m1 0h4m1 0h1m1 0h5m1 0h1m2 0h3"/></svg>
 </div>
         <div class="meta">
-          <h3>BNB Chain <span>BNB and BEP-20</span></h3>
+          <h3>Ethereum <span class="send" data-send-all="ETH and ERC-20 tokens" data-send-eth="ETH" data-send-usdt="USDT, ERC-20" data-send-usdc="USDC, ERC-20">ETH and ERC-20 tokens</span></h3>
+          <code id="a2">0x81c5f91830bf34f31fb6bac3ecf2984bd28f3332</code>
+          <button type="button" class="copy" data-target="a2" aria-label="Copy the Ethereum address">copy address</button>
+        </div>
+      </li>
+      <li class="wallet" data-coins="sol usdt usdc">
+        <div class="qr"><svg role="img" aria-label="QR code for the Solana address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 39 39" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h39v39H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m2 0h2m1 0h3m1 0h2m1 0h3m1 0h7M3 4.5h1m5 0h1m4 0h7m2 0h1m1 0h1m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h2m3 0h1m1 0h4m4 0h1m2 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h3m3 0h3m3 0h3m1 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h1m1 0h1m1 0h2m2 0h1m2 0h1m1 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h2m1 0h1m2 0h5m1 0h2m2 0h1m1 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m1 0h1m1 0h1m2 0h1m2 0h1m2 0h2M3 11.5h1m1 0h5m3 0h1m1 0h1m1 0h2m1 0h1m2 0h1m1 0h1m3 0h5M3 12.5h1m1 0h3m2 0h1m4 0h1m1 0h3m1 0h4m1 0h1m5 0h1m2 0h1M4 13.5h2m1 0h3m1 0h2m2 0h1m2 0h1m2 0h1m2 0h1m9 0h1M3 14.5h1m6 0h1m1 0h1m1 0h1m2 0h1m6 0h2m2 0h6m1 0h1M3 15.5h5m1 0h2m1 0h1m5 0h1m2 0h2m1 0h1m3 0h1m2 0h2m1 0h1M3 16.5h2m2 0h2m1 0h3m2 0h1m1 0h4m2 0h3m2 0h2m2 0h1m2 0h1M3 17.5h1m1 0h5m1 0h3m2 0h2m2 0h3m4 0h4m1 0h3M4 18.5h3m4 0h1m4 0h1m2 0h1m2 0h4m2 0h1m4 0h2M6 19.5h1m1 0h2m2 0h4m3 0h2m1 0h2m1 0h1m1 0h2m1 0h3m1 0h1M3 20.5h2m1 0h2m2 0h1m1 0h1m3 0h8m1 0h2m1 0h2m2 0h2M7 21.5h5m4 0h3m1 0h1m2 0h1m1 0h1m1 0h1m2 0h2m2 0h1M3 22.5h4m6 0h2m1 0h1m3 0h2m1 0h1m2 0h2m2 0h6M4 23.5h3m1 0h2m1 0h4m1 0h1m2 0h1m3 0h4m1 0h1M3 24.5h3m1 0h1m2 0h4m1 0h1m1 0h2m2 0h1m2 0h1m3 0h1m4 0h1M3 25.5h1m1 0h1m3 0h1m1 0h1m2 0h1m2 0h5m1 0h2m2 0h1m1 0h2m1 0h3M3 26.5h1m1 0h2m1 0h1m3 0h7m5 0h1m1 0h1m5 0h2M3 27.5h1m2 0h2m1 0h3m1 0h3m1 0h2m4 0h3m1 0h5m2 0h2M11 28.5h2m1 0h2m3 0h1m1 0h2m1 0h1m1 0h2m3 0h3M3 29.5h7m2 0h1m5 0h2m1 0h1m1 0h2m1 0h2m1 0h1m1 0h1m1 0h2M3 30.5h1m5 0h1m1 0h4m1 0h1m1 0h1m3 0h6m3 0h3M3 31.5h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h1m1 0h1m2 0h1m2 0h1m2 0h5m1 0h1m1 0h1M3 32.5h1m1 0h3m1 0h1m1 0h1m1 0h1m2 0h1m1 0h3m2 0h4m1 0h1m3 0h1m2 0h1M3 33.5h1m1 0h3m1 0h1m1 0h2m2 0h1m1 0h1m4 0h1m6 0h1m2 0h1M3 34.5h1m5 0h1m5 0h2m2 0h1m2 0h3m1 0h1m1 0h1m4 0h1M3 35.5h7m1 0h1m1 0h4m3 0h1m1 0h1m2 0h4m1 0h1m1 0h1m1 0h1"/></svg>
+</div>
+        <div class="meta">
+          <h3>Solana <span class="send" data-send-all="SOL and SPL tokens" data-send-sol="SOL" data-send-usdt="USDT, SPL" data-send-usdc="USDC, SPL">SOL and SPL tokens</span></h3>
+          <code id="a3">EnvdAZiMxkzew1cpBg5xqzkcMajRELXCFm1o4TspUvTT</code>
+          <button type="button" class="copy" data-target="a3" aria-label="Copy the Solana address">copy address</button>
+        </div>
+      </li>
+      <li class="wallet" data-coins="usdt usdc">
+        <div class="qr"><svg role="img" aria-label="QR code for the BNB Chain address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m1 0h1m1 0h2m3 0h3m1 0h7M3 4.5h1m5 0h1m2 0h1m2 0h1m2 0h1m1 0h2m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h5m5 0h3m1 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h4m1 0h5m2 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m5 0h2m2 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h1m4 0h3m2 0h1m3 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m6 0h2m2 0h1M3 11.5h1m1 0h5m2 0h2m4 0h1m1 0h1m4 0h5M3 12.5h3m1 0h1m2 0h1m2 0h1m3 0h1m1 0h1m1 0h7m3 0h1M5 13.5h3m1 0h2m1 0h1m5 0h1m1 0h2m2 0h1m2 0h2m1 0h1M5 14.5h1m1 0h2m5 0h2m6 0h4m1 0h2m1 0h1M4 15.5h2m2 0h3m1 0h2m4 0h1m1 0h2m4 0h1m2 0h3M3 16.5h1m1 0h3m2 0h2m5 0h1m1 0h1m2 0h4m1 0h1m3 0h1M4 17.5h1m3 0h3m1 0h3m3 0h1m1 0h2m1 0h1m2 0h1m1 0h3M3 18.5h2m2 0h1m6 0h2m1 0h3m4 0h2m1 0h1m2 0h1M6 19.5h1m2 0h1m1 0h3m3 0h4m2 0h2m1 0h1m1 0h4M3 20.5h1m8 0h5m4 0h2m2 0h1m1 0h2m2 0h1M3 21.5h1m5 0h2m1 0h4m1 0h2m4 0h2m2 0h2M3 22.5h1m8 0h1m4 0h2m3 0h1m2 0h1m2 0h1m1 0h1M3 23.5h1m1 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h5m1 0h2M11 24.5h2m2 0h1m5 0h3m3 0h2m2 0h1M3 25.5h7m3 0h1m1 0h1m2 0h6m1 0h1m1 0h1m1 0h2M3 26.5h1m5 0h1m1 0h3m4 0h1m4 0h1m3 0h1m2 0h2M3 27.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m3 0h2m2 0h7M3 28.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m4 0h1m1 0h2m1 0h1m2 0h3M3 29.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m1 0h2m1 0h1M3 30.5h1m5 0h1m2 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h1M3 31.5h7m1 0h4m1 0h1m1 0h5m1 0h1m2 0h3"/></svg>
+</div>
+        <div class="meta">
+          <h3>BNB Chain <span class="send" data-send-all="BNB and BEP-20 tokens" data-send-usdt="USDT, BEP-20" data-send-usdc="USDC, BEP-20">BNB and BEP-20 tokens</span></h3>
           <code id="a4">0x81c5f91830bf34f31fb6bac3ecf2984bd28f3332</code>
           <button type="button" class="copy" data-target="a4" aria-label="Copy the BNB Chain address">copy address</button>
         </div>
       </li>
-      <li class="wallet">
-        <div class="qr"><svg role="img" aria-label="QR code for the Base ETH and tokens on Base address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m1 0h1m1 0h2m3 0h3m1 0h7M3 4.5h1m5 0h1m2 0h1m2 0h1m2 0h1m1 0h2m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h5m5 0h3m1 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h4m1 0h5m2 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m5 0h2m2 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h1m4 0h3m2 0h1m3 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m6 0h2m2 0h1M3 11.5h1m1 0h5m2 0h2m4 0h1m1 0h1m4 0h5M3 12.5h3m1 0h1m2 0h1m2 0h1m3 0h1m1 0h1m1 0h7m3 0h1M5 13.5h3m1 0h2m1 0h1m5 0h1m1 0h2m2 0h1m2 0h2m1 0h1M5 14.5h1m1 0h2m5 0h2m6 0h4m1 0h2m1 0h1M4 15.5h2m2 0h3m1 0h2m4 0h1m1 0h2m4 0h1m2 0h3M3 16.5h1m1 0h3m2 0h2m5 0h1m1 0h1m2 0h4m1 0h1m3 0h1M4 17.5h1m3 0h3m1 0h3m3 0h1m1 0h2m1 0h1m2 0h1m1 0h3M3 18.5h2m2 0h1m6 0h2m1 0h3m4 0h2m1 0h1m2 0h1M6 19.5h1m2 0h1m1 0h3m3 0h4m2 0h2m1 0h1m1 0h4M3 20.5h1m8 0h5m4 0h2m2 0h1m1 0h2m2 0h1M3 21.5h1m5 0h2m1 0h4m1 0h2m4 0h2m2 0h2M3 22.5h1m8 0h1m4 0h2m3 0h1m2 0h1m2 0h1m1 0h1M3 23.5h1m1 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h5m1 0h2M11 24.5h2m2 0h1m5 0h3m3 0h2m2 0h1M3 25.5h7m3 0h1m1 0h1m2 0h6m1 0h1m1 0h1m1 0h2M3 26.5h1m5 0h1m1 0h3m4 0h1m4 0h1m3 0h1m2 0h2M3 27.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m3 0h2m2 0h7M3 28.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m4 0h1m1 0h2m1 0h1m2 0h3M3 29.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m1 0h2m1 0h1M3 30.5h1m5 0h1m2 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h1M3 31.5h7m1 0h4m1 0h1m1 0h5m1 0h1m2 0h3"/></svg>
+      <li class="wallet" data-coins="eth usdc">
+        <div class="qr"><svg role="img" aria-label="QR code for the Base address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m1 0h1m1 0h2m3 0h3m1 0h7M3 4.5h1m5 0h1m2 0h1m2 0h1m2 0h1m1 0h2m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h5m5 0h3m1 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h4m1 0h5m2 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m5 0h2m2 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h1m4 0h3m2 0h1m3 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m6 0h2m2 0h1M3 11.5h1m1 0h5m2 0h2m4 0h1m1 0h1m4 0h5M3 12.5h3m1 0h1m2 0h1m2 0h1m3 0h1m1 0h1m1 0h7m3 0h1M5 13.5h3m1 0h2m1 0h1m5 0h1m1 0h2m2 0h1m2 0h2m1 0h1M5 14.5h1m1 0h2m5 0h2m6 0h4m1 0h2m1 0h1M4 15.5h2m2 0h3m1 0h2m4 0h1m1 0h2m4 0h1m2 0h3M3 16.5h1m1 0h3m2 0h2m5 0h1m1 0h1m2 0h4m1 0h1m3 0h1M4 17.5h1m3 0h3m1 0h3m3 0h1m1 0h2m1 0h1m2 0h1m1 0h3M3 18.5h2m2 0h1m6 0h2m1 0h3m4 0h2m1 0h1m2 0h1M6 19.5h1m2 0h1m1 0h3m3 0h4m2 0h2m1 0h1m1 0h4M3 20.5h1m8 0h5m4 0h2m2 0h1m1 0h2m2 0h1M3 21.5h1m5 0h2m1 0h4m1 0h2m4 0h2m2 0h2M3 22.5h1m8 0h1m4 0h2m3 0h1m2 0h1m2 0h1m1 0h1M3 23.5h1m1 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h5m1 0h2M11 24.5h2m2 0h1m5 0h3m3 0h2m2 0h1M3 25.5h7m3 0h1m1 0h1m2 0h6m1 0h1m1 0h1m1 0h2M3 26.5h1m5 0h1m1 0h3m4 0h1m4 0h1m3 0h1m2 0h2M3 27.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m3 0h2m2 0h7M3 28.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m4 0h1m1 0h2m1 0h1m2 0h3M3 29.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m1 0h2m1 0h1M3 30.5h1m5 0h1m2 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h1M3 31.5h7m1 0h4m1 0h1m1 0h5m1 0h1m2 0h3"/></svg>
 </div>
         <div class="meta">
-          <h3>Base <span>ETH and tokens on Base</span></h3>
+          <h3>Base <span class="send" data-send-all="ETH and tokens on Base" data-send-eth="ETH on Base" data-send-usdc="USDC on Base">ETH and tokens on Base</span></h3>
           <code id="a5">0x81c5f91830bf34f31fb6bac3ecf2984bd28f3332</code>
           <button type="button" class="copy" data-target="a5" aria-label="Copy the Base address">copy address</button>
         </div>
       </li>
-      <li class="wallet">
-        <div class="qr"><svg role="img" aria-label="QR code for the Polygon POL and tokens on Polygon address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m1 0h1m1 0h2m3 0h3m1 0h7M3 4.5h1m5 0h1m2 0h1m2 0h1m2 0h1m1 0h2m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h5m5 0h3m1 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h4m1 0h5m2 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m5 0h2m2 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h1m4 0h3m2 0h1m3 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m6 0h2m2 0h1M3 11.5h1m1 0h5m2 0h2m4 0h1m1 0h1m4 0h5M3 12.5h3m1 0h1m2 0h1m2 0h1m3 0h1m1 0h1m1 0h7m3 0h1M5 13.5h3m1 0h2m1 0h1m5 0h1m1 0h2m2 0h1m2 0h2m1 0h1M5 14.5h1m1 0h2m5 0h2m6 0h4m1 0h2m1 0h1M4 15.5h2m2 0h3m1 0h2m4 0h1m1 0h2m4 0h1m2 0h3M3 16.5h1m1 0h3m2 0h2m5 0h1m1 0h1m2 0h4m1 0h1m3 0h1M4 17.5h1m3 0h3m1 0h3m3 0h1m1 0h2m1 0h1m2 0h1m1 0h3M3 18.5h2m2 0h1m6 0h2m1 0h3m4 0h2m1 0h1m2 0h1M6 19.5h1m2 0h1m1 0h3m3 0h4m2 0h2m1 0h1m1 0h4M3 20.5h1m8 0h5m4 0h2m2 0h1m1 0h2m2 0h1M3 21.5h1m5 0h2m1 0h4m1 0h2m4 0h2m2 0h2M3 22.5h1m8 0h1m4 0h2m3 0h1m2 0h1m2 0h1m1 0h1M3 23.5h1m1 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h5m1 0h2M11 24.5h2m2 0h1m5 0h3m3 0h2m2 0h1M3 25.5h7m3 0h1m1 0h1m2 0h6m1 0h1m1 0h1m1 0h2M3 26.5h1m5 0h1m1 0h3m4 0h1m4 0h1m3 0h1m2 0h2M3 27.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m3 0h2m2 0h7M3 28.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m4 0h1m1 0h2m1 0h1m2 0h3M3 29.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m1 0h2m1 0h1M3 30.5h1m5 0h1m2 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h1M3 31.5h7m1 0h4m1 0h1m1 0h5m1 0h1m2 0h3"/></svg>
+      <li class="wallet" data-coins="usdt usdc">
+        <div class="qr"><svg role="img" aria-label="QR code for the Polygon address" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#0e0f13" d="M3 3.5h7m2 0h1m1 0h1m1 0h2m3 0h3m1 0h7M3 4.5h1m5 0h1m2 0h1m2 0h1m2 0h1m1 0h2m3 0h1m5 0h1M3 5.5h1m1 0h3m1 0h1m1 0h5m5 0h3m1 0h1m1 0h3m1 0h1M3 6.5h1m1 0h3m1 0h1m1 0h4m1 0h5m2 0h1m1 0h1m1 0h3m1 0h1M3 7.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m5 0h2m2 0h1m1 0h3m1 0h1M3 8.5h1m5 0h1m1 0h1m4 0h3m2 0h1m3 0h1m5 0h1M3 9.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M11 10.5h1m6 0h2m2 0h1M3 11.5h1m1 0h5m2 0h2m4 0h1m1 0h1m4 0h5M3 12.5h3m1 0h1m2 0h1m2 0h1m3 0h1m1 0h1m1 0h7m3 0h1M5 13.5h3m1 0h2m1 0h1m5 0h1m1 0h2m2 0h1m2 0h2m1 0h1M5 14.5h1m1 0h2m5 0h2m6 0h4m1 0h2m1 0h1M4 15.5h2m2 0h3m1 0h2m4 0h1m1 0h2m4 0h1m2 0h3M3 16.5h1m1 0h3m2 0h2m5 0h1m1 0h1m2 0h4m1 0h1m3 0h1M4 17.5h1m3 0h3m1 0h3m3 0h1m1 0h2m1 0h1m2 0h1m1 0h3M3 18.5h2m2 0h1m6 0h2m1 0h3m4 0h2m1 0h1m2 0h1M6 19.5h1m2 0h1m1 0h3m3 0h4m2 0h2m1 0h1m1 0h4M3 20.5h1m8 0h5m4 0h2m2 0h1m1 0h2m2 0h1M3 21.5h1m5 0h2m1 0h4m1 0h2m4 0h2m2 0h2M3 22.5h1m8 0h1m4 0h2m3 0h1m2 0h1m2 0h1m1 0h1M3 23.5h1m1 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h5m1 0h2M11 24.5h2m2 0h1m5 0h3m3 0h2m2 0h1M3 25.5h7m3 0h1m1 0h1m2 0h6m1 0h1m1 0h1m1 0h2M3 26.5h1m5 0h1m1 0h3m4 0h1m4 0h1m3 0h1m2 0h2M3 27.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m3 0h2m2 0h7M3 28.5h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h1m4 0h1m1 0h2m1 0h1m2 0h3M3 29.5h1m1 0h3m1 0h1m1 0h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m1 0h2m1 0h1M3 30.5h1m5 0h1m2 0h2m1 0h2m4 0h1m1 0h1m2 0h2m2 0h1M3 31.5h7m1 0h4m1 0h1m1 0h5m1 0h1m2 0h3"/></svg>
 </div>
         <div class="meta">
-          <h3>Polygon <span>POL and tokens on Polygon</span></h3>
+          <h3>Polygon <span class="send" data-send-all="POL and tokens on Polygon" data-send-usdt="USDT on Polygon" data-send-usdc="USDC on Polygon">POL and tokens on Polygon</span></h3>
           <code id="a6">0x81c5f91830bf34f31fb6bac3ecf2984bd28f3332</code>
           <button type="button" class="copy" data-target="a6" aria-label="Copy the Polygon address">copy address</button>
         </div>
@@ -214,6 +244,35 @@
   </footer>
 </main>
 <script>
+  // Coin filter. Without JavaScript every card simply stays visible.
+  (function () {
+    var hints = {"all":"Pick a coin to see only the networks that take it.","btc":"Bitcoin goes to either Bitcoin address. Taproot or SegWit, both work.","eth":"ETH works on Ethereum or Base. Same address on both.","sol":"SOL goes to the Solana address.","usdt":"USDT works on Ethereum, Solana, BNB Chain or Polygon. Choose whichever network your wallet or exchange lets you send on.","usdc":"USDC works on Ethereum, Solana, BNB Chain, Base or Polygon. Choose whichever network your wallet or exchange lets you send on."};
+    var buttons = document.querySelectorAll('.filter button');
+    var cards = document.querySelectorAll('.wallet');
+    var hint = document.querySelector('.hint');
+    var list = document.querySelector('.wallets');
+    function show(coin) {
+      if (!hints[coin]) coin = 'all';
+      buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.coin === coin)); });
+      cards.forEach(function (card) {
+        var on = coin === 'all' || card.dataset.coins.split(' ').indexOf(coin) !== -1;
+        card.hidden = !on;
+        var send = card.querySelector('.send');
+        send.textContent = send.getAttribute('data-send-' + coin) || send.getAttribute('data-send-all');
+      });
+      list.classList.toggle('filtered', coin !== 'all');
+      hint.textContent = hints[coin];
+    }
+    buttons.forEach(function (b) {
+      b.addEventListener('click', function () {
+        show(b.dataset.coin);
+        // Shareable: donate/#usdt opens with USDT selected.
+        try { history.replaceState(null, '', b.dataset.coin === 'all' ? location.pathname : '#' + b.dataset.coin); } catch (e) { }
+      });
+    });
+    show((location.hash || '').slice(1).toLowerCase() || 'all');
+  })();
+
   // Copy buttons. Falls back to selecting the text where the clipboard API is missing.
   document.querySelectorAll('.copy').forEach(function (btn) {
     var label = btn.textContent;

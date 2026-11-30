@@ -12,15 +12,47 @@ const QR = require('qrcode');
 
 const out = process.argv[2] || path.join(__dirname, 'index.html');
 const EVM = '0x81c5f91830bf34f31fb6bac3ecf2984bd28f3332';
+// `send` says what to send to this address for each coin filter. A card shows
+// up under a filter only if it has an entry for that coin, so this table is
+// the single source of truth for "USDT works on which networks". Keep it to
+// routes wallets and exchanges actually offer: USDT is not issued on Base.
 const wallets = [
-  { network: 'Solana', asset: 'SOL and SPL tokens', address: 'EnvdAZiMxkzew1cpBg5xqzkcMajRELXCFm1o4TspUvTT' },
-  { network: 'Ethereum', asset: 'ETH and ERC-20', address: EVM },
-  { network: 'Bitcoin', asset: 'Taproot', address: 'bc1p7l8d3eyuzknxgphc3gff0d32q44urkxyjw9kesjx68xdt42t6nkqfqnxkm' },
-  { network: 'Bitcoin', asset: 'Native SegWit', address: 'bc1qv5n0u8g3qu2a26rz5xtvtjr6tgw3dw3hlx8sjv' },
-  { network: 'BNB Chain', asset: 'BNB and BEP-20', address: EVM },
-  { network: 'Base', asset: 'ETH and tokens on Base', address: EVM },
-  { network: 'Polygon', asset: 'POL and tokens on Polygon', address: EVM },
+  { network: 'Bitcoin', kind: 'Taproot', address: 'bc1p7l8d3eyuzknxgphc3gff0d32q44urkxyjw9kesjx68xdt42t6nkqfqnxkm',
+    send: { all: 'BTC', btc: 'BTC' } },
+  { network: 'Bitcoin', kind: 'Native SegWit', address: 'bc1qv5n0u8g3qu2a26rz5xtvtjr6tgw3dw3hlx8sjv',
+    send: { all: 'BTC', btc: 'BTC' } },
+  { network: 'Ethereum', address: EVM,
+    send: { all: 'ETH and ERC-20 tokens', eth: 'ETH', usdt: 'USDT, ERC-20', usdc: 'USDC, ERC-20' } },
+  { network: 'Solana', address: 'EnvdAZiMxkzew1cpBg5xqzkcMajRELXCFm1o4TspUvTT',
+    send: { all: 'SOL and SPL tokens', sol: 'SOL', usdt: 'USDT, SPL', usdc: 'USDC, SPL' } },
+  { network: 'BNB Chain', address: EVM,
+    send: { all: 'BNB and BEP-20 tokens', usdt: 'USDT, BEP-20', usdc: 'USDC, BEP-20' } },
+  { network: 'Base', address: EVM,
+    send: { all: 'ETH and tokens on Base', eth: 'ETH on Base', usdc: 'USDC on Base' } },
+  { network: 'Polygon', address: EVM,
+    send: { all: 'POL and tokens on Polygon', usdt: 'USDT on Polygon', usdc: 'USDC on Polygon' } },
 ];
+
+const COINS = [
+  { id: 'all', label: 'all coins' },
+  { id: 'btc', label: 'Bitcoin' },
+  { id: 'eth', label: 'Ethereum' },
+  { id: 'sol', label: 'Solana' },
+  { id: 'usdt', label: 'USDT' },
+  { id: 'usdc', label: 'USDC' },
+];
+
+// One line under the filter that answers "where can I send this?".
+const networksFor = id => wallets.filter(w => w.send[id]).map(w => w.network + (w.kind ? ` (${w.kind})` : ''));
+const join = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' or ' + list[list.length - 1];
+const HINTS = {
+  all: 'Pick a coin to see only the networks that take it.',
+  btc: 'Bitcoin goes to either Bitcoin address. Taproot or SegWit, both work.',
+  eth: `ETH works on ${join(networksFor('eth'))}. Same address on both.`,
+  sol: 'SOL goes to the Solana address.',
+  usdt: `USDT works on ${join(networksFor('usdt'))}. Choose whichever network your wallet or exchange lets you send on.`,
+  usdc: `USDC works on ${join(networksFor('usdc'))}. Choose whichever network your wallet or exchange lets you send on.`,
+};
 
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -28,14 +60,17 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
   const cards = [];
   for (const [i, w] of wallets.entries()) {
     let svg = await QR.toString(w.address, { type: 'svg', margin: 3, errorCorrectionLevel: 'M', color: { dark: '#0e0f13', light: '#ffffff' } });
-    svg = svg.replace('<svg ', `<svg role="img" aria-label="QR code for the ${esc(w.network)} ${esc(w.asset)} address" `);
+    const title = w.network + (w.kind ? ` ${w.kind}` : '');
+    svg = svg.replace('<svg ', `<svg role="img" aria-label="QR code for the ${esc(title)} address" `);
+    const coins = Object.keys(w.send).filter(k => k !== 'all').join(' ');
+    const sendAttrs = Object.entries(w.send).map(([k, v]) => `data-send-${k}="${esc(v)}"`).join(' ');
     cards.push(`
-      <li class="wallet">
+      <li class="wallet" data-coins="${coins}">
         <div class="qr">${svg}</div>
         <div class="meta">
-          <h3>${esc(w.network)} <span>${esc(w.asset)}</span></h3>
+          <h3>${esc(w.network)}${w.kind ? ` <em>${esc(w.kind)}</em>` : ''} <span class="send" ${sendAttrs}>${esc(w.send.all)}</span></h3>
           <code id="a${i}">${esc(w.address)}</code>
-          <button type="button" class="copy" data-target="a${i}" aria-label="Copy the ${esc(w.network)} address">copy address</button>
+          <button type="button" class="copy" data-target="a${i}" aria-label="Copy the ${esc(title)} address">copy address</button>
         </div>
       </li>`);
   }
@@ -127,7 +162,28 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
   .qr svg { width: 100%; height: auto; display: block; border-radius: 8px; }
   .meta { min-width: 0; }
   h3 { font-size: 16px; margin: 0 0 8px; }
-  h3 span { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+  h3 em { font-style: normal; font-weight: 400; color: var(--soft); }
+  h3 .send { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+  .filtered h3 .send { color: var(--accent-hi); }
+
+  .filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+  .filter button {
+    font: inherit;
+    font-size: 14px;
+    color: var(--soft);
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    padding: 7px 14px;
+    min-height: 38px;
+    cursor: pointer;
+    transition: background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+  }
+  .filter button:hover { background: var(--surface-hi); color: var(--text); }
+  .filter button[aria-pressed="true"] { background: rgba(224, 164, 88, 0.16); border-color: rgba(224, 164, 88, 0.7); color: var(--accent-hi); }
+  .hint { font-size: 14px; color: var(--soft); margin: 0 0 20px; min-height: 1.55em; }
+  .wallet[hidden] { display: none; }
+  @media (max-width: 420px) { .filter button { min-height: 44px; } }
   code {
     display: block;
     font: 13px/1.45 ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
@@ -184,6 +240,10 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
 
   <h2>Send a donation</h2>
   <p class="warn">Use the network named on the card. A coin sent on the wrong network can be lost for good.</p>
+  <ul class="filter" aria-label="Filter addresses by coin">${COINS.map(c => `
+    <li><button type="button" data-coin="${c.id}" aria-pressed="${c.id === 'all'}">${esc(c.label)}</button></li>`).join('')}
+  </ul>
+  <p class="hint" aria-live="polite">${esc(HINTS.all)}</p>
   <ul class="wallets">${cards.join('')}
   </ul>
 
@@ -193,6 +253,35 @@ const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&
   </footer>
 </main>
 <script>
+  // Coin filter. Without JavaScript every card simply stays visible.
+  (function () {
+    var hints = ${JSON.stringify(HINTS)};
+    var buttons = document.querySelectorAll('.filter button');
+    var cards = document.querySelectorAll('.wallet');
+    var hint = document.querySelector('.hint');
+    var list = document.querySelector('.wallets');
+    function show(coin) {
+      if (!hints[coin]) coin = 'all';
+      buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.coin === coin)); });
+      cards.forEach(function (card) {
+        var on = coin === 'all' || card.dataset.coins.split(' ').indexOf(coin) !== -1;
+        card.hidden = !on;
+        var send = card.querySelector('.send');
+        send.textContent = send.getAttribute('data-send-' + coin) || send.getAttribute('data-send-all');
+      });
+      list.classList.toggle('filtered', coin !== 'all');
+      hint.textContent = hints[coin];
+    }
+    buttons.forEach(function (b) {
+      b.addEventListener('click', function () {
+        show(b.dataset.coin);
+        // Shareable: donate/#usdt opens with USDT selected.
+        try { history.replaceState(null, '', b.dataset.coin === 'all' ? location.pathname : '#' + b.dataset.coin); } catch (e) { }
+      });
+    });
+    show((location.hash || '').slice(1).toLowerCase() || 'all');
+  })();
+
   // Copy buttons. Falls back to selecting the text where the clipboard API is missing.
   document.querySelectorAll('.copy').forEach(function (btn) {
     var label = btn.textContent;
