@@ -98,6 +98,21 @@ Opening the page with `?draw` at the end of the URL jumps straight into drawing 
 
 black magic
 
+## Support
+
+jokowify already lives on Arweave. What it still needs is a permanent name: **jokowify.ar.io**. Bought outright it never expires, and that costs **$24.84** (about 26,608 ARIO) as of 30 November 2026. ArNS prices follow demand and the ARIO price, so the number on the day of purchase may be a little different.
+
+If you want to chip in, the donation page has QR codes for every address: _link coming once it is on Arweave_. Or send directly:
+
+| network | address |
+|---|---|
+| Solana | `EnvdAZiMxkzew1cpBg5xqzkcMajRELXCFm1o4TspUvTT` |
+| Ethereum, BNB Chain, Base, Polygon | `0x81c5f91830bf34f31fb6bac3ecf2984bd28f3332` |
+| Bitcoin (Taproot) | `bc1p7l8d3eyuzknxgphc3gff0d32q44urkxyjw9kesjx68xdt42t6nkqfqnxkm` |
+| Bitcoin (Native SegWit) | `bc1qv5n0u8g3qu2a26rz5xtvtjr6tgw3dw3hlx8sjv` |
+
+Send on the network you picked. Coins sent on the wrong one can be gone for good.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). Original work by Spu7Nix.
